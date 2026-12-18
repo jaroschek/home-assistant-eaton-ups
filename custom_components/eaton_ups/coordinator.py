@@ -59,6 +59,8 @@ _LOGGER = logging.getLogger(__name__)
 class SnmpCoordinator(DataUpdateCoordinator):
     """Data update coordinator."""
 
+    device_identifier: str
+
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry, api: SnmpApi) -> None:
         """Initialize the coordinator."""
         super().__init__(
