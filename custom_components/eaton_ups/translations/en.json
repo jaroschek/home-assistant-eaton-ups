@@ -6,7 +6,10 @@
     "error": {
       "cannot_connect": "Failed to connect",
       "invalid_auth": "Invalid authentication",
-      "unknown": "Unexpected error"
+      "unknown": "Unexpected error",
+      "auth_key_required": "Enter an authentication key for the selected protocol.",
+      "priv_key_required": "Enter a privacy key for the selected protocol.",
+      "privacy_requires_auth": "Select an authentication protocol to enable privacy."
     },
     "step": {
       "host": {
@@ -56,6 +59,11 @@
           "priv_protocol": "Priv Protocol"
         }
       }
+    },
+    "error": {
+      "auth_key_required": "Enter an authentication key for the selected protocol.",
+      "priv_key_required": "Enter a privacy key for the selected protocol.",
+      "privacy_requires_auth": "Select an authentication protocol to enable privacy."
     }
   },
   "entity": {
