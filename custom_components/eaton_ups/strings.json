@@ -5,18 +5,65 @@
         "data": {
           "name": "[%key:common::config_flow::data::name%]",
           "host": "[%key:common::config_flow::data::host%]",
+          "port": "[%key:common::config_flow::data::port%]",
+          "version": "SNMP Version"
+        }
+      },
+      "v1": {
+        "data": {
+          "community": "Community"
+        }
+      },
+      "v3": {
+        "data": {
           "username": "[%key:common::config_flow::data::username%]",
-          "password": "[%key:common::config_flow::data::password%]"
+          "auth_key": "Auth Key",
+          "auth_protocol": "Auth Protocol",
+          "priv_key": "Priv Key",
+          "priv_protocol": "Priv Protocol"
         }
       }
     },
     "error": {
       "cannot_connect": "[%key:common::config_flow::error::cannot_connect%]",
       "invalid_auth": "[%key:common::config_flow::error::invalid_auth%]",
-      "unknown": "[%key:common::config_flow::error::unknown%]"
+      "unknown": "[%key:common::config_flow::error::unknown%]",
+      "auth_key_required": "Enter an authentication key for the selected protocol.",
+      "priv_key_required": "Enter a privacy key for the selected protocol.",
+      "privacy_requires_auth": "Select an authentication protocol to enable privacy."
     },
     "abort": {
       "already_configured": "[%key:common::config_flow::abort::already_configured_device%]"
+    }
+  },
+  "options": {
+    "step": {
+      "host": {
+        "data": {
+          "host": "[%key:common::config_flow::data::host%]",
+          "port": "[%key:common::config_flow::data::port%]",
+          "version": "SNMP Version"
+        }
+      },
+      "v1": {
+        "data": {
+          "community": "Community"
+        }
+      },
+      "v3": {
+        "data": {
+          "username": "[%key:common::config_flow::data::username%]",
+          "auth_key": "Auth Key",
+          "auth_protocol": "Auth Protocol",
+          "priv_key": "Priv Key",
+          "priv_protocol": "Priv Protocol"
+        }
+      }
+    },
+    "error": {
+      "auth_key_required": "Enter an authentication key for the selected protocol.",
+      "priv_key_required": "Enter a privacy key for the selected protocol.",
+      "privacy_requires_auth": "Select an authentication protocol to enable privacy."
     }
   },
   "entity": {

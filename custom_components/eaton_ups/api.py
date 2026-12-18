@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable, Mapping
+from typing import Any
 
-from pysnmp.error import PySnmpError
-import pysnmp.hlapi.asyncio as hlapi
-from pysnmp.hlapi.asyncio import SnmpEngine
-
+import pysnmp.hlapi.v3arch.asyncio as hlapi
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.exceptions import ConfigEntryError
+from pyasn1.type.base import Asn1Type
+from pysnmp.error import PySnmpError
+from pysnmp.hlapi.v3arch.asyncio import SnmpEngine
+from pysnmp.proto.rfc1905 import EndOfMibView, NoSuchInstance, NoSuchObject
 
 from .const import (
     ATTR_AUTH_KEY,
@@ -20,6 +24,7 @@ from .const import (
     ATTR_PRIV_PROTOCOL,
     ATTR_USERNAME,
     ATTR_VERSION,
+    SNMP_IDENT_OIDS,
     SNMP_PORT_DEFAULT,
     AuthProtocol,
     PrivProtocol,
@@ -43,7 +48,23 @@ PRIV_MAP = {
     PrivProtocol.AES_256: hlapi.USM_PRIV_CFB256_AES,
 }
 
+SNMP_EXCEPTION_TYPES = (NoSuchObject, NoSuchInstance, EndOfMibView)
+
 _LOGGER = logging.getLogger(__name__)
+
+
+def v3_errors(data: Mapping[str, Any]) -> dict[str, str]:
+    """Reject incomplete SNMPv3 credentials before PySNMP picks a weaker level."""
+    errors = {}
+    auth = data.get(ATTR_AUTH_PROTOCOL, AuthProtocol.NO_AUTH) != AuthProtocol.NO_AUTH
+    privacy = data.get(ATTR_PRIV_PROTOCOL, PrivProtocol.NO_PRIV) != PrivProtocol.NO_PRIV
+    if privacy and not auth:
+        errors[ATTR_AUTH_PROTOCOL] = "privacy_requires_auth"
+    if auth and not (data.get(ATTR_AUTH_KEY) or "").strip():
+        errors[ATTR_AUTH_KEY] = "auth_key_required"
+    if privacy and not (data.get(ATTR_PRIV_KEY) or "").strip():
+        errors[ATTR_PRIV_KEY] = "priv_key_required"
+    return errors
 
 
 class SnmpApi:
@@ -53,73 +74,72 @@ class SnmpApi:
     _target: hlapi.UdpTransportTarget | hlapi.Udp6TransportTarget
     _version: str
 
-    def __init__(self, snmpEngine: SnmpEngine) -> None:
+    def __init__(self, snmp_engine: SnmpEngine) -> None:
         """Init the SnmpApi."""
-        self._snmpEngine = snmpEngine
+        self._snmp_engine = snmp_engine
 
     async def setup(self, entry: ConfigEntry) -> None:
-        """Setup the SnmpApi."""
-        try:
-            self._target = await hlapi.UdpTransportTarget.create(
-                (
-                    entry.data.get(ATTR_HOST),
-                    entry.data.get(ATTR_PORT, SNMP_PORT_DEFAULT),
-                ),
-                10,
-            )
-        except PySnmpError:
-            try:
-                self._target = await hlapi.Udp6TransportTarget.create(
-                    (
-                        entry.data.get(ATTR_HOST),
-                        entry.data.get(ATTR_PORT, SNMP_PORT_DEFAULT),
-                    ),
-                    10,
-                )
-            except PySnmpError as err:
-                _LOGGER.error("Invalid SNMP host: %s", err)
-                return
-
-        self._version = entry.data.get(ATTR_VERSION)
+        """Set up the SNMP transport and credentials."""
+        data = entry.data
+        self._version = data[ATTR_VERSION]
         if self._version == SnmpVersion.V1:
-            self._credentials = hlapi.CommunityData(
-                entry.data.get(ATTR_COMMUNITY), mpModel=0
-            )
+            self._credentials = hlapi.CommunityData(data[ATTR_COMMUNITY], mpModel=0)
         elif self._version == SnmpVersion.V3:
+            if v3_errors(data):
+                raise ConfigEntryError(
+                    "Invalid SNMPv3 credentials. Check the authentication and "
+                    "privacy settings in the integration options."
+                )
+            auth = data.get(ATTR_AUTH_PROTOCOL, AuthProtocol.NO_AUTH)
+            privacy = data.get(ATTR_PRIV_PROTOCOL, PrivProtocol.NO_PRIV)
             self._credentials = hlapi.UsmUserData(
-                entry.data.get(ATTR_USERNAME),
-                entry.data.get(ATTR_AUTH_KEY),
-                entry.data.get(ATTR_PRIV_KEY) or None,
-                AUTH_MAP.get(entry.data.get(ATTR_AUTH_PROTOCOL, AuthProtocol.NO_AUTH)),
-                PRIV_MAP.get(entry.data.get(ATTR_PRIV_PROTOCOL, PrivProtocol.NO_PRIV)),
+                data[ATTR_USERNAME],
+                data.get(ATTR_AUTH_KEY) if auth != AuthProtocol.NO_AUTH else None,
+                data.get(ATTR_PRIV_KEY) if privacy != PrivProtocol.NO_PRIV else None,
+                AUTH_MAP[auth],
+                PRIV_MAP[privacy],
             )
+
+        address = (data[ATTR_HOST], data.get(ATTR_PORT, SNMP_PORT_DEFAULT))
+        try:
+            self._target = await hlapi.UdpTransportTarget.create(address, timeout=10)
+        except PySnmpError:
+            self._target = await hlapi.Udp6TransportTarget.create(address, timeout=10)
 
     @staticmethod
-    def construct_object_types(list_of_oids):
-        """Prepare desired objects from list of OIDs."""
-        return [hlapi.ObjectType(hlapi.ObjectIdentity(oid)) for oid in list_of_oids]
+    def construct_object_types(oids: Iterable[str]) -> list[hlapi.ObjectType]:
+        """Prepare desired objects from a list of OIDs."""
+        return [hlapi.ObjectType(hlapi.ObjectIdentity(oid.rstrip("."))) for oid in oids]
 
-    async def get(self, oids) -> dict:
-        """Get data for given OIDs in a single call."""
-        while len(oids):
-            _LOGGER.debug("Get OID(s) %s", oids)
-
+    async def get(self, oids: Iterable[str]) -> dict[str, int | float | str]:
+        """Get data for the given OIDs."""
+        remaining_oids = list(oids)
+        while remaining_oids:
+            _LOGGER.debug("Get OID(s) %s", remaining_oids)
             (
                 error_indication,
                 error_status,
                 error_index,
                 var_binds,
             ) = await hlapi.get_cmd(
-                self._snmpEngine,
+                self._snmp_engine,
                 self._credentials,
                 self._target,
                 hlapi.ContextData(),
-                *__class__.construct_object_types(oids),
+                *self.construct_object_types(remaining_oids),
             )
 
-            if error_index:
-                _LOGGER.debug("Remove error index %d", error_index - 1)
-                oids.pop(error_index - 1)
+            if (
+                not error_indication
+                and error_status == 2
+                and self._version == SnmpVersion.V1
+                and 0 < error_index <= len(remaining_oids)
+            ):
+                # SNMPv1 reports unsupported OIDs using noSuchName.
+                _LOGGER.debug(
+                    "Skip unsupported OID %s", remaining_oids[error_index - 1]
+                )
+                remaining_oids.pop(error_index - 1)
                 continue
 
             if error_indication or error_status:
@@ -127,75 +147,123 @@ class SnmpApi:
                     f"Got SNMP error: {error_indication} {error_status} {error_index}"
                 )
 
-            items = {}
-            for var_bind in var_binds:
-                items[str(var_bind[0])] = __class__.cast(var_bind[1])
-            return items
+            data = {}
+            for oid, raw_value in var_binds:
+                key = str(oid)
+                value = self.cast(raw_value, as_text=key in SNMP_IDENT_OIDS)
+                if value is not None:
+                    data[key] = value
+            return data
 
         return {}
 
     async def get_bulk(
         self,
-        oids,
-        count,
-        start_from=1,
-    ) -> list:
-        """Get table data for given OIDs with defined rown count."""
-        _LOGGER.debug("Get %s bulk OID(s) %s", count, oids)
+        oids: Iterable[str],
+        count: int,
+        start_from: int = 1,
+    ) -> list[dict[str, int | float | str]]:
+        """Get the requested number of rows from SNMP table columns."""
+        roots = [oid.rstrip(".") for oid in oids]
+        _LOGGER.debug("Get %s bulk OID(s) %s", count, roots)
+        if count <= 0 or not roots:
+            return []
+
+        request_oids = roots
+        if start_from > 1:
+            request_oids = [f"{root}.{start_from - 1}" for root in roots]
+
         result = []
-        var_binds = __class__.construct_object_types(oids)
-        for _i in range(count):
+        remaining = count
+        var_binds = self.construct_object_types(request_oids)
+        while remaining and roots:
+            width = len(roots)
             (
                 error_indication,
                 error_status,
                 error_index,
                 var_bind_table,
             ) = await hlapi.bulk_cmd(
-                self._snmpEngine,
+                self._snmp_engine,
                 self._credentials,
                 self._target,
                 hlapi.ContextData(),
-                start_from,
-                count,
+                0,
+                min(4, remaining),
                 *var_binds,
             )
 
-            if not error_indication and not error_indication:
-                items = {}
-                for var_bind in var_bind_table:
-                    items[str(var_bind[0])] = __class__.cast(var_bind[1])
-                result.append(items)
-            else:
+            if (
+                not error_indication
+                and error_status == 2
+                and self._version == SnmpVersion.V1
+                and 0 < error_index <= width
+            ):
+                # PySNMP uses GETNEXT for v1. A column at the end of the
+                # accessible MIB invalidates the whole row. Retry its peers
+                # from their previous cursors without consuming a row.
+                roots.pop(error_index - 1)
+                var_binds.pop(error_index - 1)
+                continue
+
+            if error_indication or error_status:
                 raise RuntimeError(
                     f"Got SNMP error: {error_indication} {error_status} {error_index}"
                 )
 
-            var_binds = var_bind_table
+            rows = [
+                var_bind_table[index : index + width]
+                for index in range(0, len(var_bind_table), width)
+                if len(var_bind_table[index : index + width]) == width
+            ]
+            if not rows:
+                break
+
+            for row in rows:
+                items = {}
+                finished = True
+                for root, (oid, raw_value) in zip(roots, row, strict=True):
+                    oid = str(oid)
+                    if not oid.startswith(f"{root}.") or isinstance(
+                        raw_value, SNMP_EXCEPTION_TYPES
+                    ):
+                        continue
+                    finished = False
+                    if (value := self.cast(raw_value)) is not None:
+                        items[oid] = value
+
+                if finished:
+                    return result
+                result.append(items)
+                remaining -= 1
+                if not remaining:
+                    return result
+
+            var_binds = list(rows[-1])
 
         return result
 
     async def get_bulk_auto(
         self,
-        oids,
-        count_oid,
-        start_from=1,
-    ) -> list:
-        """Get table data for given OIDs with determined rown count."""
-        return await self.get_bulk(
-            oids, await self.get([count_oid])[count_oid], start_from
-        )
+        oids: Iterable[str],
+        count_oid: str,
+        start_from: int = 1,
+    ) -> list[dict[str, int | float | str]]:
+        """Get table rows using the count reported by the device."""
+        data = await self.get([count_oid])
+        return await self.get_bulk(oids, int(data.get(count_oid, 0)), start_from)
 
     @staticmethod
-    def cast(value):
-        """Cast returned value into correct type."""
+    def cast(value: Asn1Type, *, as_text: bool = False) -> int | float | str | None:
+        """Cast an SNMP value, treating missing readings as unknown."""
+        if isinstance(value, SNMP_EXCEPTION_TYPES):
+            return None
+        if as_text:
+            return str(value) or None
         try:
             return int(value)
         except ValueError, TypeError:
             try:
                 return float(value)
             except ValueError, TypeError:
-                try:
-                    return str(value)
-                except ValueError, TypeError:
-                    pass
-        return value
+                return str(value) or None

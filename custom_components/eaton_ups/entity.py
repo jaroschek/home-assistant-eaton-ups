@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 from homeassistant.const import ATTR_BATTERY_LEVEL
-from homeassistant.helpers.entity import DeviceInfo
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import (
-    ATTR_HOST,
     DOMAIN,
     MANUFACTURER,
     SNMP_OID_BATTERY_CAPACITY,
@@ -33,13 +32,13 @@ class SnmpEntity(CoordinatorEntity[SnmpCoordinator]):
     _name_suffix: str = ""
 
     def __init__(self, coordinator: SnmpCoordinator, index: str = "") -> None:
-        """Initialize a Eaton UPS entity."""
+        """Initialize an Eaton UPS entity."""
         super().__init__(coordinator)
 
-        device_name = self.device_info["name"]
+        device_name = self.device_name
         if self._name_oid is not None and index != "":
             self._name_oid = self._name_oid.replace("index", str(index))
-            sensor_name = self.coordinator.data.get(self._name_oid)
+            sensor_name = self.get_text(self._name_oid, str(index))
             self._attr_name = (
                 f"{device_name} {self._name_prefix} {sensor_name} {self._name_suffix}"
             )
@@ -49,44 +48,48 @@ class SnmpEntity(CoordinatorEntity[SnmpCoordinator]):
         self._value_oid = self._value_oid.replace("index", str(index))
         self._attr_unique_id = f"{DOMAIN}_{self.identifier}_{self._value_oid}"
 
+    def get_data(self, oid: str, default=None):
+        """Fetch data from the coordinator, using the fallback for missing values."""
+        value = self.coordinator.data.get(oid)
+        return default if value in (None, "") else value
+
+    def get_text(self, oid: str, default: str | None = None) -> str | None:
+        """Fetch data as text, because SNMP values can be cast to numbers."""
+        value = self.get_data(oid, default)
+        return None if value is None else str(value)
+
     @property
-    def identifier(self):
-        """Return the device identifier."""
-        return self.coordinator.data.get(
-            SNMP_OID_IDENT_SERIAL_NUMBER,
-            self.coordinator.data.get(
-                SNMP_OID_IDENT_SERIAL_NUMBER_XUPS,
-                self.coordinator.config_entry.data.get(ATTR_HOST),
-            ),
+    def identifier(self) -> str:
+        """Share a stable identifier across all entities and refreshes."""
+        return self.coordinator.device_identifier
+
+    @property
+    def device_name(self) -> str:
+        """Resolve the display name independently of the DeviceInfo representation."""
+        return (
+            self.get_text(SNMP_OID_IDENT_SYSTEM_NAME)
+            or self.get_text(SNMP_OID_IDENT_PRODUCT_NAME)
+            or self.get_text(SNMP_OID_IDENT_PRODUCT_NAME_XUPS)
+            or self.get_text(SNMP_OID_IDENT_SERIAL_NUMBER_XUPS)  # upsIdentName
+            or self.coordinator.config_entry.title
         )
 
     @property
-    def device_info(self):
-        """Return the device_info of the device."""
+    def device_info(self) -> DeviceInfo:
+        """Return the device registry metadata."""
         return DeviceInfo(
             identifiers={(DOMAIN, self.identifier)},
             manufacturer=MANUFACTURER,
-            model=self.coordinator.data.get(SNMP_OID_IDENT_PART_NUMBER),
-            name=self.coordinator.data.get(
-                SNMP_OID_IDENT_SYSTEM_NAME,
-                self.coordinator.data.get(
-                    SNMP_OID_IDENT_PRODUCT_NAME,
-                    self.coordinator.data.get(SNMP_OID_IDENT_PRODUCT_NAME_XUPS),
-                ),
-            ),
-            serial_number=self.coordinator.data.get(
-                SNMP_OID_IDENT_SERIAL_NUMBER,
-                self.coordinator.data.get(SNMP_OID_IDENT_SERIAL_NUMBER_XUPS),
-            ),
-            sw_version=self.coordinator.data.get(
+            model=self.get_text(SNMP_OID_IDENT_PART_NUMBER),
+            name=self.device_name,
+            serial_number=self.get_text(SNMP_OID_IDENT_SERIAL_NUMBER),
+            sw_version=self.get_text(
                 SNMP_OID_IDENT_FIRMWARE_VERSION,
-                self.coordinator.data.get(SNMP_OID_IDENT_FIRMWARE_VERSION_XUPS),
+                self.get_text(SNMP_OID_IDENT_FIRMWARE_VERSION_XUPS),
             ),
         )
 
     @property
     def extra_state_attributes(self):
         """Return the state attributes."""
-        return {
-            ATTR_BATTERY_LEVEL: self.coordinator.data.get(SNMP_OID_BATTERY_CAPACITY)
-        }
+        return {ATTR_BATTERY_LEVEL: self.get_data(SNMP_OID_BATTERY_CAPACITY)}
