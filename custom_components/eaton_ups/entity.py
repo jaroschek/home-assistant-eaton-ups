@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from homeassistant.const import ATTR_BATTERY_LEVEL
-from homeassistant.helpers.entity import DeviceInfo
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import (
@@ -33,13 +33,13 @@ class SnmpEntity(CoordinatorEntity[SnmpCoordinator]):
     _name_suffix: str = ""
 
     def __init__(self, coordinator: SnmpCoordinator, index: str = "") -> None:
-        """Initialize a Eaton UPS entity."""
+        """Initialize an Eaton UPS entity."""
         super().__init__(coordinator)
 
-        device_name = self.device_info["name"]
+        device_name = self.device_name
         if self._name_oid is not None and index != "":
             self._name_oid = self._name_oid.replace("index", str(index))
-            sensor_name = self.coordinator.data.get(self._name_oid)
+            sensor_name = self.get_text(self._name_oid, str(index))
             self._attr_name = (
                 f"{device_name} {self._name_prefix} {sensor_name} {self._name_suffix}"
             )
@@ -73,23 +73,25 @@ class SnmpEntity(CoordinatorEntity[SnmpCoordinator]):
         )
 
     @property
+    def device_name(self) -> str:
+        """Resolve the display name independently of the DeviceInfo representation."""
+        return (
+            self.get_text(SNMP_OID_IDENT_SYSTEM_NAME)
+            or self.get_text(SNMP_OID_IDENT_PRODUCT_NAME)
+            or self.get_text(SNMP_OID_IDENT_PRODUCT_NAME_XUPS)
+            or self.get_text(SNMP_OID_IDENT_SERIAL_NUMBER_XUPS)  # upsIdentName
+            or self.coordinator.config_entry.title
+        )
+
+    @property
     def device_info(self) -> DeviceInfo:
-        """Return the device_info of the device."""
+        """Return the device registry metadata."""
         return DeviceInfo(
             identifiers={(DOMAIN, self.identifier)},
             manufacturer=MANUFACTURER,
             model=self.get_text(SNMP_OID_IDENT_PART_NUMBER),
-            name=self.get_data(
-                SNMP_OID_IDENT_SYSTEM_NAME,
-                self.get_data(
-                    SNMP_OID_IDENT_PRODUCT_NAME,
-                    self.get_data(SNMP_OID_IDENT_PRODUCT_NAME_XUPS),
-                ),
-            ),
-            serial_number=self.get_text(
-                SNMP_OID_IDENT_SERIAL_NUMBER,
-                self.get_text(SNMP_OID_IDENT_SERIAL_NUMBER_XUPS),
-            ),
+            name=self.device_name,
+            serial_number=self.get_text(SNMP_OID_IDENT_SERIAL_NUMBER),
             sw_version=self.get_text(
                 SNMP_OID_IDENT_FIRMWARE_VERSION,
                 self.get_text(SNMP_OID_IDENT_FIRMWARE_VERSION_XUPS),

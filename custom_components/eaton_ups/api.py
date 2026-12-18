@@ -23,6 +23,7 @@ from .const import (
     ATTR_PRIV_PROTOCOL,
     ATTR_USERNAME,
     ATTR_VERSION,
+    SNMP_IDENT_OIDS,
     SNMP_PORT_DEFAULT,
     AuthProtocol,
     PrivProtocol,
@@ -124,11 +125,13 @@ class SnmpApi:
                     f"Got SNMP error: {error_indication} {error_status} {error_index}"
                 )
 
-            return {
-                str(oid): value
-                for oid, raw_value in var_binds
-                if (value := self.cast(raw_value)) is not None
-            }
+            data = {}
+            for oid, raw_value in var_binds:
+                key = str(oid)
+                value = self.cast(raw_value, as_text=key in SNMP_IDENT_OIDS)
+                if value is not None:
+                    data[key] = value
+            return data
 
         return {}
 
@@ -216,10 +219,12 @@ class SnmpApi:
         return await self.get_bulk(oids, int(data.get(count_oid, 0)), start_from)
 
     @staticmethod
-    def cast(value: Asn1Type) -> int | float | str | None:
+    def cast(value: Asn1Type, *, as_text: bool = False) -> int | float | str | None:
         """Cast an SNMP value, treating missing readings as unknown."""
         if isinstance(value, SNMP_EXCEPTION_TYPES):
             return None
+        if as_text:
+            return str(value) or None
         try:
             return int(value)
         except ValueError, TypeError:

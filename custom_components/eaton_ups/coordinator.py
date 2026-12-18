@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
 import logging
-
-from pysnmp.error import PySnmpError
+from datetime import timedelta
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from pysnmp.error import PySnmpError
 
 from .api import SnmpApi
 from .const import (
     DOMAIN,
+    SNMP_IDENT_OIDS,
     SNMP_OID_BATTERY_ABM_STATUS,
     SNMP_OID_BATTERY_AGED,
     SNMP_OID_BATTERY_CAPACITY,
@@ -25,14 +25,6 @@ from .const import (
     SNMP_OID_BATTERY_REMAINING,
     SNMP_OID_BATTERY_TEST_STATUS,
     SNMP_OID_BATTERY_VOLTAGE,
-    SNMP_OID_IDENT_FIRMWARE_VERSION,
-    SNMP_OID_IDENT_FIRMWARE_VERSION_XUPS,
-    SNMP_OID_IDENT_PART_NUMBER,
-    SNMP_OID_IDENT_PRODUCT_NAME,
-    SNMP_OID_IDENT_PRODUCT_NAME_XUPS,
-    SNMP_OID_IDENT_SERIAL_NUMBER,
-    SNMP_OID_IDENT_SERIAL_NUMBER_XUPS,
-    SNMP_OID_IDENT_SYSTEM_NAME,
     SNMP_OID_INPUT_CURRENT,
     SNMP_OID_INPUT_NAME,
     SNMP_OID_INPUT_NUM_PHASES,
@@ -71,14 +63,7 @@ class SnmpCoordinator(DataUpdateCoordinator):
         self._api = api
 
         self._base_oids = [
-            SNMP_OID_IDENT_SYSTEM_NAME,
-            SNMP_OID_IDENT_PRODUCT_NAME,
-            SNMP_OID_IDENT_PRODUCT_NAME_XUPS,
-            SNMP_OID_IDENT_PART_NUMBER,
-            SNMP_OID_IDENT_SERIAL_NUMBER,
-            SNMP_OID_IDENT_SERIAL_NUMBER_XUPS,
-            SNMP_OID_IDENT_FIRMWARE_VERSION,
-            SNMP_OID_IDENT_FIRMWARE_VERSION_XUPS,
+            *SNMP_IDENT_OIDS,
             SNMP_OID_INPUT_NUM_PHASES,
             SNMP_OID_INPUT_SOURCE,
             SNMP_OID_INPUT_STATUS,
