@@ -15,7 +15,7 @@ async def test_unresolved_host_retries(hass: HomeAssistant, entry: ConfigEntry) 
     """Home Assistant must retry an entry whose hostname cannot be resolved."""
     with (
         patch.object(
-            integration, "async_get_snmp_engine", AsyncMock(return_value=MagicMock())
+            integration, "_async_entry_engine", AsyncMock(return_value=MagicMock())
         ),
         patch.object(
             integration.SnmpApi,
@@ -36,7 +36,7 @@ async def test_clean_legacy_credentials_on_setup(
         entry, data=data, options={**data, "other": 1}
     )
     with (
-        patch.object(integration, "async_get_snmp_engine", AsyncMock()),
+        patch.object(integration, "_async_entry_engine", AsyncMock()),
         patch.object(integration.SnmpApi, "setup", AsyncMock()),
         patch.object(
             integration.SnmpCoordinator,
