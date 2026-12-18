@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Mapping
-from typing import Any
+from collections.abc import Iterable
 
 import pysnmp.hlapi.v3arch.asyncio as hlapi
 from homeassistant.config_entries import ConfigEntry
@@ -30,6 +29,7 @@ from .const import (
     PrivProtocol,
     SnmpVersion,
 )
+from .settings import v3_errors
 
 AUTH_MAP = {
     AuthProtocol.NO_AUTH: hlapi.USM_AUTH_NONE,
@@ -51,20 +51,6 @@ PRIV_MAP = {
 SNMP_EXCEPTION_TYPES = (NoSuchObject, NoSuchInstance, EndOfMibView)
 
 _LOGGER = logging.getLogger(__name__)
-
-
-def v3_errors(data: Mapping[str, Any]) -> dict[str, str]:
-    """Reject incomplete SNMPv3 credentials before PySNMP picks a weaker level."""
-    errors = {}
-    auth = data.get(ATTR_AUTH_PROTOCOL, AuthProtocol.NO_AUTH) != AuthProtocol.NO_AUTH
-    privacy = data.get(ATTR_PRIV_PROTOCOL, PrivProtocol.NO_PRIV) != PrivProtocol.NO_PRIV
-    if privacy and not auth:
-        errors[ATTR_AUTH_PROTOCOL] = "privacy_requires_auth"
-    if auth and not (data.get(ATTR_AUTH_KEY) or "").strip():
-        errors[ATTR_AUTH_KEY] = "auth_key_required"
-    if privacy and not (data.get(ATTR_PRIV_KEY) or "").strip():
-        errors[ATTR_PRIV_KEY] = "priv_key_required"
-    return errors
 
 
 class SnmpApi:

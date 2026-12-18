@@ -25,7 +25,6 @@ from homeassistant.helpers.selector import (
 from homeassistant.helpers.typing import ConfigType
 from voluptuous.schema_builder import Schema
 
-from .api import v3_errors
 from .const import (
     ATTR_AUTH_KEY,
     ATTR_AUTH_PROTOCOL,
@@ -46,7 +45,7 @@ from .const import (
     PrivProtocol,
     SnmpVersion,
 )
-from .settings import connection_data, entry_options, update_interval
+from .settings import connection_data, entry_options, update_interval, v3_errors
 
 
 class _UpdateIntervalSelector(NumberSelector):

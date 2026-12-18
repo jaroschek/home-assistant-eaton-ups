@@ -41,6 +41,26 @@ _ENTRY_FIELDS = _V3_FIELDS | {
 }
 
 
+def v3_errors(data: Mapping[str, Any]) -> dict[str, str]:
+    """Validate SNMPv3 settings before saving a profile or creating a client."""
+    errors = {}
+    auth = data.get(ATTR_AUTH_PROTOCOL, AuthProtocol.NO_AUTH)
+    privacy = data.get(ATTR_PRIV_PROTOCOL, PrivProtocol.NO_PRIV)
+    if not (data.get(ATTR_USERNAME) or "").strip():
+        errors[ATTR_USERNAME] = "username_required"
+    if auth not in AuthProtocol:
+        errors[ATTR_AUTH_PROTOCOL] = "invalid_protocol"
+    if privacy not in PrivProtocol:
+        errors[ATTR_PRIV_PROTOCOL] = "invalid_protocol"
+    if privacy != PrivProtocol.NO_PRIV and auth == AuthProtocol.NO_AUTH:
+        errors[ATTR_AUTH_PROTOCOL] = "privacy_requires_auth"
+    if auth != AuthProtocol.NO_AUTH and not (data.get(ATTR_AUTH_KEY) or "").strip():
+        errors[ATTR_AUTH_KEY] = "auth_key_required"
+    if privacy != PrivProtocol.NO_PRIV and not (data.get(ATTR_PRIV_KEY) or "").strip():
+        errors[ATTR_PRIV_KEY] = "priv_key_required"
+    return errors
+
+
 def update_interval(data: Mapping[str, Any]) -> int:
     """Keep valid polling intervals and apply safe defaults to older entries."""
     seconds = data.get(ATTR_UPDATE_INTERVAL)
