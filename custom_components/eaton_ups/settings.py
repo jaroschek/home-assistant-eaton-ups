@@ -12,9 +12,13 @@ from .const import (
     ATTR_PORT,
     ATTR_PRIV_KEY,
     ATTR_PRIV_PROTOCOL,
+    ATTR_UPDATE_INTERVAL,
     ATTR_USERNAME,
     ATTR_VERSION,
     SNMP_PORT_DEFAULT,
+    UPDATE_INTERVAL_DEFAULT,
+    UPDATE_INTERVAL_MAX,
+    UPDATE_INTERVAL_MIN,
     AuthProtocol,
     PrivProtocol,
     SnmpVersion,
@@ -32,14 +36,24 @@ _ENTRY_FIELDS = _V3_FIELDS | {
     ATTR_HOST,
     ATTR_NAME,
     ATTR_PORT,
+    ATTR_UPDATE_INTERVAL,
     ATTR_VERSION,
 }
+
+
+def update_interval(data: Mapping[str, Any]) -> int:
+    """Keep valid polling intervals and apply safe defaults to older entries."""
+    seconds = data.get(ATTR_UPDATE_INTERVAL)
+    if not isinstance(seconds, int) or not 0 < seconds <= UPDATE_INTERVAL_MAX:
+        return UPDATE_INTERVAL_DEFAULT
+    return max(UPDATE_INTERVAL_MIN, seconds)
 
 
 def connection_data(data: Mapping[str, Any]) -> dict[str, Any]:
     """Keep only credentials used by the selected SNMP security level."""
     result = dict(data)
     result.setdefault(ATTR_PORT, SNMP_PORT_DEFAULT)
+    result[ATTR_UPDATE_INTERVAL] = update_interval(data)
     if result[ATTR_VERSION] == SnmpVersion.V1:
         for field in _V3_FIELDS:
             result.pop(field, None)

@@ -6,7 +6,11 @@
           "name": "[%key:common::config_flow::data::name%]",
           "host": "[%key:common::config_flow::data::host%]",
           "port": "[%key:common::config_flow::data::port%]",
+          "update_interval": "Update interval",
           "version": "SNMP Version"
+        },
+        "data_description": {
+          "update_interval": "Enter whole seconds (minimum 5). Shorter intervals increase SNMP traffic."
         }
       },
       "v1": {
@@ -42,7 +46,11 @@
         "data": {
           "host": "[%key:common::config_flow::data::host%]",
           "port": "[%key:common::config_flow::data::port%]",
+          "update_interval": "Update interval",
           "version": "SNMP Version"
+        },
+        "data_description": {
+          "update_interval": "Enter whole seconds (minimum 5). Shorter intervals increase SNMP traffic."
         }
       },
       "v1": {
