@@ -72,7 +72,7 @@ class SnmpBinarySensorEntity(SnmpEntity, BinarySensorEntity):
         if self._attr_native_value is None:
             return
         if self.state == STATE_ON:
-            device_name = self.device_info["name"]
+            device_name = self.device_name
             persistent_notification.create(
                 self.coordinator.hass,
                 f"{self._name_prefix} {self._name_suffix} detected for {device_name}",
