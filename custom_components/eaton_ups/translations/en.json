@@ -7,6 +7,8 @@
       "cannot_connect": "Failed to connect",
       "invalid_auth": "Invalid authentication",
       "unknown": "Unexpected error",
+      "username_required": "Enter an SNMPv3 username.",
+      "invalid_protocol": "Select a supported SNMPv3 protocol.",
       "auth_key_required": "Enter an authentication key for the selected protocol.",
       "priv_key_required": "Enter a privacy key for the selected protocol.",
       "privacy_requires_auth": "Select an authentication protocol to enable privacy."
@@ -18,24 +20,26 @@
           "host": "Host",
           "port": "Port",
           "update_interval": "Update interval",
-          "version": "SNMP Version"
+          "version": "SNMP version"
         },
         "data_description": {
           "update_interval": "Enter whole seconds (minimum 5). Shorter intervals increase SNMP traffic."
         }
       },
       "v1": {
+        "title": "SNMPv1",
         "data": {
           "community": "Community"
         }
       },
       "v3": {
+        "title": "SNMPv3",
         "data": {
           "username": "Username",
-          "auth_key": "Auth Key",
-          "auth_protocol": "Auth Protocol",
-          "priv_key": "Priv Key",
-          "priv_protocol": "Priv Protocol"
+          "auth_key": "Authentication key",
+          "auth_protocol": "Authentication protocol",
+          "priv_key": "Privacy key",
+          "priv_protocol": "Privacy protocol"
         }
       }
     }
@@ -47,28 +51,32 @@
           "host": "Host",
           "port": "Port",
           "update_interval": "Update interval",
-          "version": "SNMP Version"
+          "version": "SNMP version"
         },
         "data_description": {
           "update_interval": "Enter whole seconds (minimum 5). Shorter intervals increase SNMP traffic."
         }
       },
       "v1": {
+        "title": "SNMPv1",
         "data": {
           "community": "Community"
         }
       },
       "v3": {
+        "title": "SNMPv3",
         "data": {
           "username": "Username",
-          "auth_key": "Auth Key",
-          "auth_protocol": "Auth Protocol",
-          "priv_key": "Priv Key",
-          "priv_protocol": "Priv Protocol"
+          "auth_key": "Authentication key",
+          "auth_protocol": "Authentication protocol",
+          "priv_key": "Privacy key",
+          "priv_protocol": "Privacy protocol"
         }
       }
     },
     "error": {
+      "username_required": "Enter an SNMPv3 username.",
+      "invalid_protocol": "Select a supported SNMPv3 protocol.",
       "auth_key_required": "Enter an authentication key for the selected protocol.",
       "priv_key_required": "Enter a privacy key for the selected protocol.",
       "privacy_requires_auth": "Select an authentication protocol to enable privacy."

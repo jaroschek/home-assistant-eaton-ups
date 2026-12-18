@@ -7,24 +7,26 @@
           "host": "[%key:common::config_flow::data::host%]",
           "port": "[%key:common::config_flow::data::port%]",
           "update_interval": "Update interval",
-          "version": "SNMP Version"
+          "version": "SNMP version"
         },
         "data_description": {
           "update_interval": "Enter whole seconds (minimum 5). Shorter intervals increase SNMP traffic."
         }
       },
       "v1": {
+        "title": "SNMPv1",
         "data": {
           "community": "Community"
         }
       },
       "v3": {
+        "title": "SNMPv3",
         "data": {
           "username": "[%key:common::config_flow::data::username%]",
-          "auth_key": "Auth Key",
-          "auth_protocol": "Auth Protocol",
-          "priv_key": "Priv Key",
-          "priv_protocol": "Priv Protocol"
+          "auth_key": "Authentication key",
+          "auth_protocol": "Authentication protocol",
+          "priv_key": "Privacy key",
+          "priv_protocol": "Privacy protocol"
         }
       }
     },
@@ -32,6 +34,8 @@
       "cannot_connect": "[%key:common::config_flow::error::cannot_connect%]",
       "invalid_auth": "[%key:common::config_flow::error::invalid_auth%]",
       "unknown": "[%key:common::config_flow::error::unknown%]",
+      "username_required": "Enter an SNMPv3 username.",
+      "invalid_protocol": "Select a supported SNMPv3 protocol.",
       "auth_key_required": "Enter an authentication key for the selected protocol.",
       "priv_key_required": "Enter a privacy key for the selected protocol.",
       "privacy_requires_auth": "Select an authentication protocol to enable privacy."
@@ -47,28 +51,32 @@
           "host": "[%key:common::config_flow::data::host%]",
           "port": "[%key:common::config_flow::data::port%]",
           "update_interval": "Update interval",
-          "version": "SNMP Version"
+          "version": "SNMP version"
         },
         "data_description": {
           "update_interval": "Enter whole seconds (minimum 5). Shorter intervals increase SNMP traffic."
         }
       },
       "v1": {
+        "title": "SNMPv1",
         "data": {
           "community": "Community"
         }
       },
       "v3": {
+        "title": "SNMPv3",
         "data": {
           "username": "[%key:common::config_flow::data::username%]",
-          "auth_key": "Auth Key",
-          "auth_protocol": "Auth Protocol",
-          "priv_key": "Priv Key",
-          "priv_protocol": "Priv Protocol"
+          "auth_key": "Authentication key",
+          "auth_protocol": "Authentication protocol",
+          "priv_key": "Privacy key",
+          "priv_protocol": "Privacy protocol"
         }
       }
     },
     "error": {
+      "username_required": "Enter an SNMPv3 username.",
+      "invalid_protocol": "Select a supported SNMPv3 protocol.",
       "auth_key_required": "Enter an authentication key for the selected protocol.",
       "priv_key_required": "Enter a privacy key for the selected protocol.",
       "privacy_requires_auth": "Select an authentication protocol to enable privacy."

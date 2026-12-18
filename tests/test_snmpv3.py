@@ -12,6 +12,7 @@ from pysnmp.hlapi.v3arch.asyncio import SnmpEngine
 from custom_components.eaton_ups import api as api_module
 from custom_components.eaton_ups.api import SnmpApi
 from custom_components.eaton_ups.config_flow import ConfigFlow, OptionsFlow
+from custom_components.eaton_ups.settings import v3_errors
 
 V3 = {
     "username": "user",
@@ -74,10 +75,38 @@ async def test_v3_security_level(
         )
 
 
+@pytest.mark.parametrize(
+    ("field", "value", "error"),
+    [
+        ("username", "", "username_required"),
+        ("username", " ", "username_required"),
+        ("auth_protocol", "unknown", "invalid_protocol"),
+        ("priv_protocol", "des", "invalid_protocol"),
+    ],
+)
+async def test_invalid_saved_profile(
+    hass: HomeAssistant, entry: ConfigEntry, field: str, value: str, error: str
+) -> None:
+    """Reject unsupported settings before resolving the SNMP target."""
+    data = {**entry.data, "version": "3", **V3, field: value}
+    assert v3_errors(data) == {field: error}
+    hass.config_entries.async_update_entry(entry, data=data)
+    api = SnmpApi(MagicMock(spec=SnmpEngine))
+    with (
+        patch.object(
+            api_module.hlapi.UdpTransportTarget, "create", AsyncMock()
+        ) as create,
+        pytest.raises(ConfigEntryError, match="SNMPv3"),
+    ):
+        await api.setup(entry)
+    create.assert_not_awaited()
+
+
 @pytest.mark.parametrize("options", [False, True], ids=["config", "options"])
 @pytest.mark.parametrize(
     ("credentials", "field", "message"),
     [
+        ({**V3, "username": " "}, "username", "username_required"),
         ({"username": "user", "auth_protocol": "md5"}, "auth_key", "auth_key_required"),
         ({**V3, "auth_key": ""}, "auth_key", "auth_key_required"),
         ({**V3, "priv_key": " "}, "priv_key", "priv_key_required"),
