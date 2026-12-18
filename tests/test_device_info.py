@@ -82,7 +82,7 @@ async def test_numeric_firmware_on_both_platforms(
         await binary_sensor.async_setup_entry(hass, entry, added.extend)
         create.assert_called_once()
         assert "Eaton" in create.call_args.args[1]
-    assert len(added) == 15
+    assert len(added) == 16
     for entity in added:
         if hasattr(devices, "async_get_or_create_from_info"):
             device = devices.async_get_or_create_from_info(

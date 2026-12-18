@@ -26,6 +26,8 @@ from .const import (
     SNMP_OID_BATTERY_TEST_STATUS,
     SNMP_OID_BATTERY_VOLTAGE,
     SNMP_OID_INPUT_CURRENT,
+    SNMP_OID_INPUT_FREQUENCY,
+    SNMP_OID_INPUT_FREQUENCY_RFC1628,
     SNMP_OID_INPUT_NAME,
     SNMP_OID_INPUT_NUM_PHASES,
     SNMP_OID_INPUT_PHASE,
@@ -66,6 +68,8 @@ class SnmpCoordinator(DataUpdateCoordinator):
 
         self._base_oids = [
             *SNMP_IDENT_OIDS,
+            SNMP_OID_INPUT_FREQUENCY,
+            SNMP_OID_INPUT_FREQUENCY_RFC1628,
             SNMP_OID_INPUT_NUM_PHASES,
             SNMP_OID_INPUT_SOURCE,
             SNMP_OID_INPUT_STATUS,

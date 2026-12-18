@@ -26,7 +26,7 @@ async def hass(tmp_path: Path) -> AsyncGenerator[HomeAssistant]:
     await instance.config_entries.async_initialize()
     with patch.object(instance.config_entries, "_async_schedule_save"):
         yield instance
-        await instance.async_stop()
+        await instance.async_stop(force=True)
 
 
 @pytest.fixture

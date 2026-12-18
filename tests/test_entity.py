@@ -37,7 +37,7 @@ def register_device(
 async def setup_ups(hass: HomeAssistant, entry: ConfigEntry, data: dict) -> None:
     """Exercise integration setup up to the point of platform registration."""
     with (
-        patch.object(integration, "async_get_snmp_engine", AsyncMock()),
+        patch.object(integration, "_async_entry_engine", AsyncMock()),
         patch.object(integration.SnmpApi, "setup", AsyncMock()),
         patch.object(integration.SnmpApi, "get", AsyncMock(return_value=data)),
         patch.object(hass.config_entries, "async_forward_entry_setups", AsyncMock()),
