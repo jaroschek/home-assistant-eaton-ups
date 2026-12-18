@@ -21,6 +21,7 @@ from homeassistant.helpers.selector import (
 )
 from homeassistant.helpers.typing import ConfigType
 
+from .api import v3_errors
 from .const import (
     ATTR_AUTH_KEY,
     ATTR_AUTH_PROTOCOL,
@@ -104,9 +105,9 @@ def get_v3_schema(data: ConfigType) -> Schema:
                     mode=SelectSelectorMode.DROPDOWN,
                 )
             ),
-            vol.Optional(ATTR_AUTH_KEY, default=data.get(ATTR_AUTH_KEY)): TextSelector(
-                TextSelectorConfig(type=TextSelectorType.PASSWORD)
-            ),
+            vol.Optional(
+                ATTR_AUTH_KEY, default=data.get(ATTR_AUTH_KEY) or ""
+            ): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
             vol.Required(
                 ATTR_PRIV_PROTOCOL,
                 default=data.get(ATTR_PRIV_PROTOCOL) or PrivProtocol.NO_PRIV,
@@ -116,9 +117,9 @@ def get_v3_schema(data: ConfigType) -> Schema:
                     mode=SelectSelectorMode.DROPDOWN,
                 )
             ),
-            vol.Optional(ATTR_PRIV_KEY, default=data.get(ATTR_PRIV_KEY)): TextSelector(
-                TextSelectorConfig(type=TextSelectorType.PASSWORD)
-            ),
+            vol.Optional(
+                ATTR_PRIV_KEY, default=data.get(ATTR_PRIV_KEY) or ""
+            ): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
         }
     )
 
@@ -164,9 +165,12 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_v3(self, v3_input: ConfigType | None = None) -> FlowResult:
         """Handle the v3 step."""
-        if v3_input is None:
+        errors = v3_errors(v3_input) if v3_input is not None else {}
+        if v3_input is None or errors:
             return self.async_show_form(
-                step_id="v3", data_schema=get_v3_schema(self.data)
+                step_id="v3",
+                data_schema=get_v3_schema({**self.data, **(v3_input or {})}),
+                errors=errors,
             )
 
         self.data.update(v3_input)
@@ -223,9 +227,12 @@ class OptionsFlow(OptionsFlowWithReload):
 
     async def async_step_v3(self, v3_input: ConfigType | None = None) -> FlowResult:
         """Handle the v3 step."""
-        if v3_input is None:
+        errors = v3_errors(v3_input) if v3_input is not None else {}
+        if v3_input is None or errors:
             return self.async_show_form(
-                step_id="v3", data_schema=get_v3_schema(self.data)
+                step_id="v3",
+                data_schema=get_v3_schema({**self.data, **(v3_input or {})}),
+                errors=errors,
             )
 
         self.data.update(v3_input)

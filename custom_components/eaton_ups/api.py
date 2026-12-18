@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 import logging
+from collections.abc import Iterable, Mapping
+from typing import Any
 
+import pysnmp.hlapi.v3arch.asyncio as hlapi
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.exceptions import ConfigEntryError
 from pyasn1.type.base import Asn1Type
 from pysnmp.error import PySnmpError
-import pysnmp.hlapi.v3arch.asyncio as hlapi
 from pysnmp.hlapi.v3arch.asyncio import SnmpEngine
 from pysnmp.proto.rfc1905 import EndOfMibView, NoSuchInstance, NoSuchObject
-
-from homeassistant.config_entries import ConfigEntry
 
 from .const import (
     ATTR_AUTH_KEY,
@@ -52,6 +53,20 @@ SNMP_EXCEPTION_TYPES = (NoSuchObject, NoSuchInstance, EndOfMibView)
 _LOGGER = logging.getLogger(__name__)
 
 
+def v3_errors(data: Mapping[str, Any]) -> dict[str, str]:
+    """Reject incomplete SNMPv3 credentials before PySNMP picks a weaker level."""
+    errors = {}
+    auth = data.get(ATTR_AUTH_PROTOCOL, AuthProtocol.NO_AUTH) != AuthProtocol.NO_AUTH
+    privacy = data.get(ATTR_PRIV_PROTOCOL, PrivProtocol.NO_PRIV) != PrivProtocol.NO_PRIV
+    if privacy and not auth:
+        errors[ATTR_AUTH_PROTOCOL] = "privacy_requires_auth"
+    if auth and not (data.get(ATTR_AUTH_KEY) or "").strip():
+        errors[ATTR_AUTH_KEY] = "auth_key_required"
+    if privacy and not (data.get(ATTR_PRIV_KEY) or "").strip():
+        errors[ATTR_PRIV_KEY] = "priv_key_required"
+    return errors
+
+
 class SnmpApi:
     """Provide an api for Eaton UPS."""
 
@@ -65,25 +80,31 @@ class SnmpApi:
 
     async def setup(self, entry: ConfigEntry) -> None:
         """Set up the SNMP transport and credentials."""
-        address = (entry.data[ATTR_HOST], entry.data.get(ATTR_PORT, SNMP_PORT_DEFAULT))
+        data = entry.data
+        self._version = data[ATTR_VERSION]
+        if self._version == SnmpVersion.V1:
+            self._credentials = hlapi.CommunityData(data[ATTR_COMMUNITY], mpModel=0)
+        elif self._version == SnmpVersion.V3:
+            if v3_errors(data):
+                raise ConfigEntryError(
+                    "Invalid SNMPv3 credentials. Check the authentication and "
+                    "privacy settings in the integration options."
+                )
+            auth = data.get(ATTR_AUTH_PROTOCOL, AuthProtocol.NO_AUTH)
+            privacy = data.get(ATTR_PRIV_PROTOCOL, PrivProtocol.NO_PRIV)
+            self._credentials = hlapi.UsmUserData(
+                data[ATTR_USERNAME],
+                data.get(ATTR_AUTH_KEY) if auth != AuthProtocol.NO_AUTH else None,
+                data.get(ATTR_PRIV_KEY) if privacy != PrivProtocol.NO_PRIV else None,
+                AUTH_MAP[auth],
+                PRIV_MAP[privacy],
+            )
+
+        address = (data[ATTR_HOST], data.get(ATTR_PORT, SNMP_PORT_DEFAULT))
         try:
             self._target = await hlapi.UdpTransportTarget.create(address, timeout=10)
         except PySnmpError:
             self._target = await hlapi.Udp6TransportTarget.create(address, timeout=10)
-
-        self._version = entry.data[ATTR_VERSION]
-        if self._version == SnmpVersion.V1:
-            self._credentials = hlapi.CommunityData(
-                entry.data[ATTR_COMMUNITY], mpModel=0
-            )
-        elif self._version == SnmpVersion.V3:
-            self._credentials = hlapi.UsmUserData(
-                entry.data[ATTR_USERNAME],
-                entry.data.get(ATTR_AUTH_KEY) or None,
-                entry.data.get(ATTR_PRIV_KEY) or None,
-                AUTH_MAP[entry.data.get(ATTR_AUTH_PROTOCOL, AuthProtocol.NO_AUTH)],
-                PRIV_MAP[entry.data.get(ATTR_PRIV_PROTOCOL, PrivProtocol.NO_PRIV)],
-            )
 
     @staticmethod
     def construct_object_types(oids: Iterable[str]) -> list[hlapi.ObjectType]:
