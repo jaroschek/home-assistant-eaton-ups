@@ -1,66 +1,102 @@
-"""Tests for settings changes and automatic reloads."""
+"""Tests for connection settings and reloads."""
 
 from unittest.mock import patch
 
 import pytest
-
-from custom_components.eaton_ups.config_flow import OptionsFlow
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
+from custom_components.eaton_ups.config_flow import OptionsFlow
+
+V3 = {
+    "username": "user",
+    "auth_protocol": "sha",
+    "auth_key": "test passphrase",
+    "priv_protocol": "aes",
+    "priv_key": "test privacy",
+}
+
+
+async def save_options(
+    hass: HomeAssistant, entry: ConfigEntry, host: dict, credentials: dict
+) -> None:
+    """Submit both forms, including schema defaults, and finish the flow."""
+    flow = OptionsFlow(entry)
+    flow.hass = hass
+    flow.handler = entry.entry_id
+    result = await flow.async_step_init()
+    result = await flow.async_step_host(result["data_schema"](host))
+    assert result["step_id"] == f"v{host['version']}"
+    result = await getattr(flow, f"async_step_v{host['version']}")(
+        result["data_schema"](credentials)
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    await hass.config_entries.options.async_finish_flow(flow, result)
+
 
 @pytest.mark.parametrize(
-    ("version", "credentials"),
+    ("host", "credentials"),
     [
-        pytest.param("1", {"community": "private"}, id="snmp-v1"),
-        pytest.param(
-            "3",
-            {
-                "username": "user",
-                "auth_protocol": "no auth",
-                "auth_key": "",
-                "priv_protocol": "no priv",
-                "priv_key": "",
-            },
-            id="snmp-v3",
-        ),
+        ({"host": "192.0.2.2", "port": 1161, "version": "1"}, {"community": "public"}),
+        ({"host": "192.0.2.1", "port": 161, "version": "1"}, {"community": "changed"}),
+        ({"host": "192.0.2.1", "port": 161, "version": "3"}, V3),
     ],
 )
 async def test_options_reload(
-    hass: HomeAssistant, entry: ConfigEntry, version: str, credentials: dict[str, str]
+    hass: HomeAssistant, entry: ConfigEntry, host: dict, credentials: dict
 ) -> None:
-    """Saving credentials and host settings must reload the running integration."""
-    flow = OptionsFlow(entry)
-    flow.hass = hass
-    flow.handler = entry.entry_id
-    host_input = {"host": "192.0.2.2", "port": 1161, "version": version}
-    result = await flow.async_step_host(host_input)
-    assert result["step_id"] == f"v{version}"
-    result = await getattr(flow, f"async_step_v{version}")(credentials)
-    assert result["type"] == FlowResultType.CREATE_ENTRY
-
+    """Reload once on changes, and never mirror credentials into options."""
     with patch.object(hass.config_entries, "async_schedule_reload") as reload_entry:
-        await hass.config_entries.options.async_finish_flow(flow, result)
+        await save_options(hass, entry, host, credentials)
+        reload_entry.assert_called_once_with(entry.entry_id)
+        assert entry.data == host | credentials
+        assert entry.options == {}
+        await save_options(hass, entry, host, credentials)
         reload_entry.assert_called_once_with(entry.entry_id)
 
-    assert entry.data["host"] == "192.0.2.2"
-    assert entry.data["port"] == 1161
-    assert entry.data["version"] == version
-    assert entry.data.items() >= credentials.items()
-    assert entry.options == entry.data
 
-
+@pytest.mark.parametrize("legacy_options", [False, True])
 async def test_unchanged_options_do_not_reload(
+    hass: HomeAssistant, entry: ConfigEntry, legacy_options: bool
+) -> None:
+    """Saving unchanged defaults and removing stale options must not reload."""
+    if legacy_options:
+        hass.config_entries.async_update_entry(
+            entry, options={**entry.data, "auth_key": "stale", "other": 1}
+        )
+    with patch.object(hass.config_entries, "async_schedule_reload") as reload_entry:
+        await save_options(
+            hass, entry, {"host": "192.0.2.1", "version": "1"}, {"community": "public"}
+        )
+        reload_entry.assert_not_called()
+    assert entry.options == ({"other": 1} if legacy_options else {})
+
+
+async def test_options_remove_inactive_credentials(
     hass: HomeAssistant, entry: ConfigEntry
 ) -> None:
-    """An unchanged options flow must not schedule a duplicate reload."""
-    hass.config_entries.async_update_entry(entry, options=dict(entry.data))
-    flow = OptionsFlow(entry)
-    flow.hass = hass
-    flow.handler = entry.entry_id
-    result = await flow.async_step_v1({"community": "public"})
-
+    """Switching protocols and versions removes credentials no longer in use."""
+    host = {"host": "192.0.2.1", "port": 161, "version": "3"}
+    hass.config_entries.async_update_entry(entry, data=host | V3, options=host | V3)
     with patch.object(hass.config_entries, "async_schedule_reload") as reload_entry:
-        await hass.config_entries.options.async_finish_flow(flow, result)
-        reload_entry.assert_not_called()
+        await save_options(hass, entry, host, {**V3, "priv_protocol": "no priv"})
+        assert "priv_key" not in entry.data
+        assert entry.data["auth_key"] == V3["auth_key"]
+        assert entry.options == {}
+        await save_options(
+            hass,
+            entry,
+            host,
+            {
+                **V3,
+                "auth_protocol": "no auth",
+                "priv_protocol": "no priv",
+            },
+        )
+        assert "auth_key" not in entry.data
+        await save_options(
+            hass, entry, {**host, "version": "1"}, {"community": "public"}
+        )
+        assert entry.data == {**host, "version": "1", "community": "public"}
+        assert reload_entry.call_count == 3

@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
+import homeassistant.helpers.config_validation as cv
 import voluptuous as vol
-from voluptuous.schema_builder import Schema
-
 from homeassistant import config_entries
-from homeassistant.config_entries import ConfigEntry, OptionsFlowWithReload
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
-from homeassistant.exceptions import HomeAssistantError
-import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers.selector import (
     SelectSelector,
     SelectSelectorConfig,
@@ -20,6 +17,7 @@ from homeassistant.helpers.selector import (
     TextSelectorType,
 )
 from homeassistant.helpers.typing import ConfigType
+from voluptuous.schema_builder import Schema
 
 from .api import v3_errors
 from .const import (
@@ -39,6 +37,7 @@ from .const import (
     PrivProtocol,
     SnmpVersion,
 )
+from .settings import connection_data, entry_options
 
 
 def get_host_schema_config(data: ConfigType) -> Schema:
@@ -140,7 +139,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_host(self, host_input: ConfigType | None = None) -> FlowResult:
         """Handle the host step."""
         if host_input is not None:
-            self.data = host_input
+            self.data = dict(host_input)
 
             if host_input[ATTR_VERSION] == SnmpVersion.V1:
                 return await self.async_step_v1()
@@ -161,7 +160,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         self.data.update(v1_input)
 
-        return self.async_create_entry(title=self.data[ATTR_NAME], data=self.data)
+        return self.async_create_entry(
+            title=self.data[ATTR_NAME], data=connection_data(self.data)
+        )
 
     async def async_step_v3(self, v3_input: ConfigType | None = None) -> FlowResult:
         """Handle the v3 step."""
@@ -175,7 +176,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         self.data.update(v3_input)
 
-        return self.async_create_entry(title=self.data[ATTR_NAME], data=self.data)
+        return self.async_create_entry(
+            title=self.data[ATTR_NAME], data=connection_data(self.data)
+        )
 
     @staticmethod
     @callback
@@ -186,12 +189,12 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return OptionsFlow(config_entry)
 
 
-class OptionsFlow(OptionsFlowWithReload):
-    """Handle a options flow for Eaton UPS."""
+class OptionsFlow(config_entries.OptionsFlow):
+    """Handle the options flow for Eaton UPS."""
 
     def __init__(self, entry: ConfigEntry) -> None:
         """Initialize Eaton UPS options flow."""
-        self.data = dict(entry.data)
+        self.data = connection_data(entry.data)
 
     async def async_step_init(self, user_input: ConfigType | None = None) -> FlowResult:
         """Manage the options."""
@@ -221,9 +224,7 @@ class OptionsFlow(OptionsFlowWithReload):
 
         self.data.update(v1_input)
 
-        self.hass.config_entries.async_update_entry(self.config_entry, data=self.data)
-
-        return self.async_create_entry(title="", data=self.data)
+        return self._save_settings()
 
     async def async_step_v3(self, v3_input: ConfigType | None = None) -> FlowResult:
         """Handle the v3 step."""
@@ -237,14 +238,15 @@ class OptionsFlow(OptionsFlowWithReload):
 
         self.data.update(v3_input)
 
-        self.hass.config_entries.async_update_entry(self.config_entry, data=self.data)
+        return self._save_settings()
 
-        return self.async_create_entry(title="", data=self.data)
-
-
-class CannotConnect(HomeAssistantError):
-    """Error to indicate we cannot connect."""
-
-
-class InvalidAuth(HomeAssistantError):
-    """Error to indicate there is invalid auth."""
+    @callback
+    def _save_settings(self) -> FlowResult:
+        """Store credentials only in entry data and reload on effective changes."""
+        entry = self.config_entry
+        data = connection_data(self.data)
+        changed = data != connection_data(entry.data)
+        self.hass.config_entries.async_update_entry(entry, data=data)
+        if changed:
+            self.hass.config_entries.async_schedule_reload(entry.entry_id)
+        return self.async_create_entry(title="", data=entry_options(entry.options))
