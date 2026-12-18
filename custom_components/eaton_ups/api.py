@@ -110,6 +110,7 @@ class SnmpApi:
             if (
                 not error_indication
                 and error_status == 2
+                and self._version == SnmpVersion.V1
                 and 0 < error_index <= len(remaining_oids)
             ):
                 # SNMPv1 reports unsupported OIDs using noSuchName.
@@ -149,10 +150,10 @@ class SnmpApi:
             request_oids = [f"{root}.{start_from - 1}" for root in roots]
 
         result = []
-        width = len(roots)
         remaining = count
         var_binds = self.construct_object_types(request_oids)
-        while remaining:
+        while remaining and roots:
+            width = len(roots)
             (
                 error_indication,
                 error_status,
@@ -167,6 +168,19 @@ class SnmpApi:
                 min(4, remaining),
                 *var_binds,
             )
+
+            if (
+                not error_indication
+                and error_status == 2
+                and self._version == SnmpVersion.V1
+                and 0 < error_index <= width
+            ):
+                # PySNMP uses GETNEXT for v1. A column at the end of the
+                # accessible MIB invalidates the whole row. Retry its peers
+                # from their previous cursors without consuming a row.
+                roots.pop(error_index - 1)
+                var_binds.pop(error_index - 1)
+                continue
 
             if error_indication or error_status:
                 raise RuntimeError(
@@ -201,7 +215,7 @@ class SnmpApi:
                 if not remaining:
                     return result
 
-            var_binds = rows[-1]
+            var_binds = list(rows[-1])
 
         return result
 

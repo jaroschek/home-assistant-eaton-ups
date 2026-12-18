@@ -2,16 +2,29 @@
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
 from pyasn1.type.base import Asn1Type
 from pysnmp.error import PySnmpError
 from pysnmp.hlapi.v3arch.asyncio import CommunityData, SnmpEngine, UsmUserData
 from pysnmp.proto.rfc1902 import Integer, ObjectName, OctetString
 from pysnmp.proto.rfc1905 import EndOfMibView, NoSuchInstance, NoSuchObject
-import pytest
 
 from custom_components.eaton_ups import api as api_module
 from custom_components.eaton_ups.api import SnmpApi
-from homeassistant.config_entries import ConfigEntry
+from custom_components.eaton_ups.const import (
+    SNMP_OID_BATTERY_CAPACITY,
+    SNMP_OID_OUTPUT_CURRENT,
+    SNMP_OID_OUTPUT_LOAD,
+    SNMP_OID_OUTPUT_NAME,
+    SNMP_OID_OUTPUT_NUM_PHASES,
+    SNMP_OID_OUTPUT_PHASE,
+    SNMP_OID_OUTPUT_VOLTAGE,
+    SNMP_OID_OUTPUT_WATTS,
+    SnmpVersion,
+)
+from custom_components.eaton_ups.coordinator import SnmpCoordinator
 
 COLUMNS = ["1.3.6.1.2.1.33.1.3.3.1.2", "1.3.6.1.2.1.33.1.3.3.1.3"]
 
@@ -22,6 +35,7 @@ def api() -> SnmpApi:
     instance = SnmpApi(MagicMock(spec=SnmpEngine))
     instance._credentials = CommunityData("public", mpModel=0)
     instance._target = MagicMock()
+    instance._version = SnmpVersion.V1
     return instance
 
 
@@ -109,6 +123,9 @@ async def test_bulk_fixed_width(
 ) -> None:
     """Read six rows without adding request columns or losing continuation."""
     api._credentials = credential
+    api._version = (
+        SnmpVersion.V1 if isinstance(credential, CommunityData) else SnmpVersion.V3
+    )
     rows = [
         [(ObjectName(f"{oid}.{index}"), Integer(index)) for oid in COLUMNS]
         for index in range(1, 7)
@@ -299,3 +316,106 @@ async def test_setup_unresolved_host(api: SnmpApi, entry: ConfigEntry) -> None:
         pytest.raises(PySnmpError, match="IPv6 lookup failed"),
     ):
         await api.setup(entry)
+
+
+async def test_bulk_v1_retry_column_at_end_of_mib(api: SnmpApi) -> None:
+    """Retry the same row after dropping a column, including on continuation."""
+    roots = [*COLUMNS, "1.3.6.1.2.1.33.1.3.3.1.4"]
+    row = tuple((ObjectName(f"{oid}.1"), Integer(1)) for oid in roots)
+    replies = [
+        (None, 0, 0, row),
+        (None, Integer(2), Integer(2), row),
+        (None, 0, 0, [(ObjectName(f"{oid}.2"), Integer(2)) for oid in roots[::2]]),
+        (None, 0, 0, row),
+    ]
+    with patch.object(
+        api_module.hlapi, "bulk_cmd", AsyncMock(side_effect=replies)
+    ) as bulk:
+        assert await api.get_bulk(roots, 2) == [
+            {f"{oid}.1": 1 for oid in roots},
+            {f"{oid}.2": 2 for oid in roots[::2]},
+        ]
+        assert bulk.await_args_list[2].args[6:] == row[::2]
+        assert await api.get_bulk(roots, 1) == [{f"{oid}.1": 1 for oid in roots}]
+        assert [len(call.args) - 6 for call in bulk.await_args_list] == [3, 3, 2, 3]
+
+
+async def test_bulk_v1_all_columns_unavailable(api: SnmpApi) -> None:
+    """Stop when no accessible columns remain, without an empty request."""
+    with patch.object(
+        api_module.hlapi, "bulk_cmd", AsyncMock(side_effect=[(None, 2, 1, ())] * 2)
+    ) as bulk:
+        assert await api.get_bulk(COLUMNS, 2) == []
+        assert bulk.await_count == 2
+
+
+@pytest.mark.parametrize(
+    ("version", "index", "error"),
+    [("1", 0, None), ("1", 3, None), ("1", 1, "Timeout"), ("3", 1, None)],
+)
+async def test_no_such_name_not_recoverable(
+    api: SnmpApi, version: str, index: int, error: str | None
+) -> None:
+    """Do not hide transport errors, invalid indices or SNMPv3 errors."""
+    api._version = version
+    reply = (error, 2, index, ())
+    with (
+        patch.object(api_module.hlapi, "bulk_cmd", AsyncMock(return_value=reply)),
+        patch.object(api_module.hlapi, "get_cmd", AsyncMock(return_value=reply)),
+    ):
+        with pytest.raises(RuntimeError, match="SNMP error"):
+            await api.get_bulk(COLUMNS, 1)
+        with pytest.raises(RuntimeError, match="SNMP error"):
+            await api.get(COLUMNS)
+
+
+async def test_v1_refresh_with_restricted_mib(
+    api: SnmpApi, hass: HomeAssistant, entry: ConfigEntry
+) -> None:
+    """Optional output columns can disappear and return without losing UPS data."""
+    coordinator = SnmpCoordinator(hass, entry, api)
+    scalar = (
+        None,
+        0,
+        0,
+        [
+            (ObjectName(SNMP_OID_BATTERY_CAPACITY), Integer(93)),
+            (ObjectName(SNMP_OID_OUTPUT_NUM_PHASES), Integer(1)),
+        ],
+    )
+    row = [
+        (ObjectName(oid.replace("index", "1")), Integer(value))
+        for oid, value in [
+            (SNMP_OID_OUTPUT_PHASE, 1),
+            (SNMP_OID_OUTPUT_VOLTAGE, 230),
+            (SNMP_OID_OUTPUT_CURRENT, 3),
+            (SNMP_OID_OUTPUT_WATTS, 690),
+        ]
+    ]
+    optional = [
+        (ObjectName(SNMP_OID_OUTPUT_NAME.replace("index", "1")), OctetString("L1")),
+        (ObjectName(SNMP_OID_OUTPUT_LOAD.replace("index", "1")), Integer(40)),
+    ]
+    complete = (None, 0, 0, row + optional)
+    replies = [
+        complete,
+        (None, 2, 5, []),
+        (None, 2, 5, []),
+        (None, 0, 0, row),
+        complete,
+    ]
+    with (
+        patch.object(api_module.hlapi, "get_cmd", AsyncMock(return_value=scalar)),
+        patch.object(
+            api_module.hlapi, "bulk_cmd", AsyncMock(side_effect=replies)
+        ) as bulk,
+    ):
+        for load in (40, None, 40):
+            await coordinator.async_refresh()
+            assert coordinator.last_update_success
+            assert coordinator.data[SNMP_OID_BATTERY_CAPACITY] == 93
+            assert coordinator.data[SNMP_OID_OUTPUT_WATTS.replace("index", "1")] == 690
+            assert (
+                coordinator.data.get(SNMP_OID_OUTPUT_LOAD.replace("index", "1")) == load
+            )
+    assert [len(call.args) - 6 for call in bulk.await_args_list] == [6, 6, 5, 4, 6]
