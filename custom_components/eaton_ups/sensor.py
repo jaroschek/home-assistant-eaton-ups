@@ -16,6 +16,7 @@ from homeassistant.const import (
     UnitOfElectricCurrent,
     UnitOfElectricPotential,
     UnitOfEnergy,
+    UnitOfFrequency,
     UnitOfPower,
     UnitOfTime,
 )
@@ -32,6 +33,8 @@ from .const import (
     SNMP_OID_BATTERY_TEST_STATUS,
     SNMP_OID_BATTERY_VOLTAGE,
     SNMP_OID_INPUT_CURRENT,
+    SNMP_OID_INPUT_FREQUENCY,
+    SNMP_OID_INPUT_FREQUENCY_RFC1628,
     SNMP_OID_INPUT_NAME,
     SNMP_OID_INPUT_NUM_PHASES,
     SNMP_OID_INPUT_SOURCE,
@@ -75,6 +78,7 @@ async def async_setup_entry(
         SnmpBatteryLastReplacedSensorEntity(coordinator),
         SnmpBatteryRemainingSensorEntity(coordinator),
         SnmpBatteryTestStatusSensorEntity(coordinator),
+        SnmpInputFrequencySensorEntity(coordinator),
         SnmpInputSourceSensorEntity(coordinator),
         SnmpInputStatusSensorEntity(coordinator),
         SnmpOutputSourceSensorEntity(coordinator),
@@ -230,6 +234,26 @@ class SnmpInputSensorEntity(SnmpSensorEntity):
 
     _name_oid = SNMP_OID_INPUT_NAME
     _name_prefix = "Input"
+
+
+class SnmpInputFrequencySensorEntity(SnmpInputSensorEntity):
+    """Report one utility frequency for the UPS, independent of phase discovery."""
+
+    _attr_device_class = SensorDeviceClass.FREQUENCY
+    _attr_native_unit_of_measurement = UnitOfFrequency.HERTZ
+    _attr_suggested_display_precision = 1
+
+    _name_prefix = "Utility"
+    _name_suffix = "Frequency"
+    _value_oid = SNMP_OID_INPUT_FREQUENCY
+
+    def _read_value(self) -> float | None:
+        """Prefer the Eaton scalar and fall back to the standard input line."""
+        for oid in (self._value_oid, SNMP_OID_INPUT_FREQUENCY_RFC1628):
+            value = self.get_data(oid)
+            if isinstance(value, (int, float)) and value >= 0:
+                return value / 10
+        return None
 
 
 class SnmpInputVoltageSensorEntity(SnmpInputSensorEntity):
