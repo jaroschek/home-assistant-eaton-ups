@@ -50,6 +50,7 @@ async def test_clean_legacy_credentials_on_setup(
     assert entry.data == {
         "host": "192.0.2.1",
         "port": 161,
+        "update_interval": 60,
         "version": "1",
         "community": "public",
     }

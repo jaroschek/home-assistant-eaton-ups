@@ -46,6 +46,7 @@ from .const import (
     SNMP_OID_OUTPUT_VOLTAGE,
     SNMP_OID_OUTPUT_WATTS,
 )
+from .settings import update_interval
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -62,7 +63,7 @@ class SnmpCoordinator(DataUpdateCoordinator):
             _LOGGER,
             name=DOMAIN,
             config_entry=entry,
-            update_interval=timedelta(seconds=60),
+            update_interval=timedelta(seconds=update_interval(entry.data)),
         )
         self._api = api
 

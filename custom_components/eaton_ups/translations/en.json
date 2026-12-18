@@ -17,7 +17,11 @@
           "name": "Name",
           "host": "Host",
           "port": "Port",
+          "update_interval": "Update interval",
           "version": "SNMP Version"
+        },
+        "data_description": {
+          "update_interval": "Enter whole seconds (minimum 5). Shorter intervals increase SNMP traffic."
         }
       },
       "v1": {
@@ -42,7 +46,11 @@
         "data": {
           "host": "Host",
           "port": "Port",
+          "update_interval": "Update interval",
           "version": "SNMP Version"
+        },
+        "data_description": {
+          "update_interval": "Enter whole seconds (minimum 5). Shorter intervals increase SNMP traffic."
         }
       },
       "v1": {

@@ -1,5 +1,6 @@
 """Tests for publishing complete SNMP refreshes."""
 
+from datetime import timedelta
 from unittest.mock import MagicMock
 
 import pytest
@@ -31,6 +32,29 @@ def coordinator(
 ) -> SnmpCoordinator:
     """Provide a coordinator with its config entry explicitly set."""
     return SnmpCoordinator(hass, entry, snmp_api)
+
+
+@pytest.mark.parametrize(
+    ("settings", "expected"),
+    [
+        ({}, 60),
+        ({"update_interval": 0}, 60),
+        ({"update_interval": 3}, 5),
+        ({"update_interval": 10**20}, 60),
+        ({"update_interval": 15}, 15),
+    ],
+)
+async def test_polling_interval(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    snmp_api: MagicMock,
+    settings: dict,
+    expected: int,
+) -> None:
+    """Use the entry's interval without disabling polling on old entries."""
+    hass.config_entries.async_update_entry(entry, data={**entry.data, **settings})
+    coordinator = SnmpCoordinator(hass, entry, snmp_api)
+    assert coordinator.update_interval == timedelta(seconds=expected)
 
 
 async def test_refresh_drops_missing_readings(

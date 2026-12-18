@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from enum import Enum, StrEnum
 
 from homeassistant.const import Platform
@@ -18,6 +19,7 @@ PLATFORMS = [
 ATTR_NAME = "name"
 ATTR_HOST = "host"
 ATTR_PORT = "port"
+ATTR_UPDATE_INTERVAL = "update_interval"
 ATTR_VERSION = "version"
 ATTR_COMMUNITY = "community"
 ATTR_USERNAME = "username"
@@ -58,6 +60,9 @@ class PrivProtocol(StrEnum):
 SNMP_API_CLIENT = "snmp_api_client"
 
 SNMP_PORT_DEFAULT = 161
+UPDATE_INTERVAL_DEFAULT = 60
+UPDATE_INTERVAL_MIN = 5
+UPDATE_INTERVAL_MAX = timedelta.max // timedelta(seconds=1)
 
 SNMP_OID_IDENT_SYSTEM_NAME = "1.3.6.1.2.1.1.1.0"
 SNMP_OID_IDENT_PRODUCT_NAME = "1.3.6.1.4.1.534.1.1.2.0"

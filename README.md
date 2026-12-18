@@ -13,3 +13,9 @@ The easiest way to install this component is by clicking the badge below, which 
 [![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?category=Integration&owner=jaroschek&repository=home-assistant-eaton-ups)
 
 You can also add the integration manually by copying `custom_components/eaton_ups` into `<HASS config directory>/custom_components`
+
+## Polling interval
+
+Set **Update interval** when adding a UPS or editing its options. Enter whole seconds
+(minimum 5, default 60). For example, use 15 to follow a changing load more closely.
+Each poll refreshes all readings for that UPS, so shorter intervals increase SNMP traffic.

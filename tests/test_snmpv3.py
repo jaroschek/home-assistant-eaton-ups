@@ -115,7 +115,7 @@ async def test_v3_validation(
             reload_entry.assert_called_once_with(entry.entry_id)
             assert entry.data.items() >= (host | V3).items()
         else:
-            assert result["data"] == host | V3
+            assert result["data"] == host | V3 | {"update_interval": 60}
 
 
 async def test_no_auth_keys_optional(hass: HomeAssistant) -> None:
