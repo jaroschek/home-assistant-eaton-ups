@@ -1,14 +1,24 @@
-"""Tests for missing UPS measurements."""
+"""Tests for missing UPS measurements and independent sensor options."""
 
+from enum import Enum
 from unittest.mock import patch
 
 import pytest
 
-from custom_components.eaton_ups.const import SNMP_OID_OUTPUT_CUMULATIVE_ENERGY
+from custom_components.eaton_ups import const
 from custom_components.eaton_ups.coordinator import SnmpCoordinator
-from custom_components.eaton_ups.sensor import SnmpOutputCumulativeEnergySensorEntity
+from custom_components.eaton_ups.sensor import (
+    SnmpBatteryAbmStatusSensorEntity,
+    SnmpBatteryTestStatusSensorEntity,
+    SnmpInputSourceSensorEntity,
+    SnmpInputStatusSensorEntity,
+    SnmpOutputCumulativeEnergySensorEntity,
+    SnmpOutputSourceSensorEntity,
+    SnmpOutputStatusSensorEntity,
+    SnmpSensorEntity,
+)
 
-READING = SNMP_OID_OUTPUT_CUMULATIVE_ENERGY
+READING = const.SNMP_OID_OUTPUT_CUMULATIVE_ENERGY
 
 
 @pytest.mark.parametrize(
@@ -43,3 +53,29 @@ async def test_sensor_update_missing(coordinator: SnmpCoordinator) -> None:
         sensor._handle_coordinator_update()
         write_state.assert_called_once()
     assert sensor.native_value is None
+
+
+@pytest.mark.parametrize(
+    ("sensor_type", "options_enum"),
+    [
+        (SnmpBatteryAbmStatusSensorEntity, const.AbmStatus),
+        (SnmpBatteryTestStatusSensorEntity, const.BatteryTestStatus),
+        (SnmpInputSourceSensorEntity, const.InputSource),
+        (SnmpInputStatusSensorEntity, const.InputStatus),
+        (SnmpOutputSourceSensorEntity, const.OutputSource),
+        (SnmpOutputStatusSensorEntity, const.OutputStatus),
+    ],
+)
+async def test_independent_options(
+    coordinator: SnmpCoordinator,
+    sensor_type: type[SnmpSensorEntity],
+    options_enum: type[Enum],
+) -> None:
+    """Changing one entity's options must not affect another instance."""
+    first = sensor_type(coordinator)
+    second = sensor_type(coordinator)
+    expected = [member.value for member in options_enum]
+    assert first.options == second.options == expected
+    assert first.options is not second.options
+    first.options.clear()
+    assert second.options == expected

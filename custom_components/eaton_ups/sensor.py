@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
+from enum import Enum
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -112,10 +113,13 @@ class SnmpSensorEntity(SnmpEntity, SensorEntity):
     _attr_state_class = SensorStateClass.MEASUREMENT
 
     _multiplier: float | None = None
+    _options_enum: type[Enum] | None = None
 
     def __init__(self, coordinator: SnmpCoordinator, index: str = "") -> None:
         """Initialize a Eaton UPS sensor."""
         super().__init__(coordinator, index)
+        if self._options_enum is not None:
+            self._attr_options = [member.value for member in self._options_enum]
         self._attr_native_value = self._read_value()
 
     @callback
@@ -176,7 +180,7 @@ class SnmpBatteryAbmStatusSensorEntity(SnmpBatterySensorEntity):
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_state_class = None
     _attr_translation_key = "abm_status"
-    _attr_options = [abm_status.value for abm_status in AbmStatus]
+    _options_enum = AbmStatus
 
     _name_suffix = "ABM Status"
     _value_oid = SNMP_OID_BATTERY_ABM_STATUS
@@ -221,9 +225,7 @@ class SnmpBatteryTestStatusSensorEntity(SnmpBatterySensorEntity):
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_state_class = None
     _attr_translation_key = "battery_test_status"
-    _attr_options = [
-        battery_test_status.value for battery_test_status in BatteryTestStatus
-    ]
+    _options_enum = BatteryTestStatus
 
     _name_suffix = "Test Status"
     _value_oid = SNMP_OID_BATTERY_TEST_STATUS
@@ -294,7 +296,7 @@ class SnmpInputSourceSensorEntity(SnmpInputSensorEntity):
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_state_class = None
     _attr_translation_key = "input_source"
-    _attr_options = [input_source.value for input_source in InputSource]
+    _options_enum = InputSource
 
     _name_suffix = "Source"
     _value_oid = SNMP_OID_INPUT_SOURCE
@@ -306,7 +308,7 @@ class SnmpInputStatusSensorEntity(SnmpInputSensorEntity):
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_state_class = None
     _attr_translation_key = "input_status"
-    _attr_options = [input_status.value for input_status in InputStatus]
+    _options_enum = InputStatus
 
     _name_suffix = "Status"
     _value_oid = SNMP_OID_INPUT_STATUS
@@ -366,7 +368,7 @@ class SnmpOutputSourceSensorEntity(SnmpOutputSensorEntity):
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_state_class = None
     _attr_translation_key = "output_source"
-    _attr_options = [output_source.value for output_source in OutputSource]
+    _options_enum = OutputSource
 
     _name_suffix = "Source"
     _value_oid = SNMP_OID_OUTPUT_SOURCE
@@ -389,7 +391,7 @@ class SnmpOutputStatusSensorEntity(SnmpOutputSensorEntity):
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_state_class = None
     _attr_translation_key = "output_status"
-    _attr_options = [output_status.value for output_status in OutputStatus]
+    _options_enum = OutputStatus
 
     _name_suffix = "Status"
     _value_oid = SNMP_OID_OUTPUT_STATUS
