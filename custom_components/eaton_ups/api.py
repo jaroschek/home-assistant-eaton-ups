@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import AsyncIterator, Iterable
 from copy import copy
+from typing import Literal
 
 import pysnmp.hlapi.v3arch.asyncio as hlapi
 from homeassistant.config_entries import ConfigEntry
@@ -25,6 +26,7 @@ from .const import (
     ATTR_USERNAME,
     ATTR_VERSION,
     SNMP_IDENT_OIDS,
+    SNMP_OID_INPUT_FREQUENCY_RFC1628,
     SNMP_PORT_DEFAULT,
     AuthProtocol,
     PrivProtocol,
@@ -64,9 +66,12 @@ class SnmpApi:
     def __init__(self, snmp_engine: SnmpEngine) -> None:
         """Init the SnmpApi."""
         self._snmp_engine = snmp_engine
+        # A strategy applies only to this connection and exact group of OIDs.
+        self._v1_modes: dict[tuple[str, ...], Literal["get", "next", "split"]] = {}
 
     async def setup(self, entry: ConfigEntry) -> None:
         """Set up the SNMP transport and credentials."""
+        self._v1_modes.clear()
         data = entry.data
         self._version = data[ATTR_VERSION]
         if self._version == SnmpVersion.V1:
@@ -114,50 +119,111 @@ class SnmpApi:
         self, oids: Iterable[str], *, timeout: float | None = None
     ) -> dict[str, int | float | str]:
         """Get data for the given OIDs, optionally with a single-attempt timeout."""
-        target = self._request_target(timeout)
-        remaining_oids = list(oids)
-        while remaining_oids:
-            _LOGGER.debug("Get OID(s) %s", remaining_oids)
-            (
-                error_indication,
-                error_status,
-                error_index,
-                var_binds,
-            ) = await hlapi.get_cmd(
+        requested = tuple(oids)
+        if not requested:
+            return {}
+        return await self._get_batch(requested, self._request_target(timeout))
+
+    async def _get_batch(
+        self,
+        requested: tuple[str, ...],
+        target: hlapi.UdpTransportTarget | hlapi.Udp6TransportTarget,
+    ) -> dict[str, int | float | str]:
+        """Adapt SNMPv1 reads to explicit agent errors, retaining all requested OIDs."""
+        remaining = list(requested)
+        mode = self._v1_modes.get(requested)
+        while remaining:
+            if mode == "split":
+                # Both subrequests shrink. If either fails, discard the partial result.
+                mid = len(requested) // 2
+                left = await self._get_batch(requested[:mid], target)
+                right = await self._get_batch(requested[mid:], target)
+                return left | right
+
+            if mode == "next":
+                # On an incompatible reply, use the indexed GET loop for this
+                # batch until setup runs again. Keep retrying every OID.
+                mode = self._v1_modes[requested] = "get"
+                data = await self._get_v1_next(requested, target)
+                if data is not None:
+                    self._v1_modes[requested] = "next"
+                    return data
+
+            _LOGGER.debug("Get OID(s) %s", remaining)
+            error, status, index, bindings = await hlapi.get_cmd(
                 self._snmp_engine,
                 self._credentials,
                 target,
                 hlapi.ContextData(),
-                *self.construct_object_types(remaining_oids),
+                *self.construct_object_types(remaining),
             )
-
-            if (
-                not error_indication
-                and error_status == 2
-                and self._version == SnmpVersion.V1
-                and 0 < error_index <= len(remaining_oids)
-            ):
-                # SNMPv1 reports unsupported OIDs using noSuchName.
-                _LOGGER.debug(
-                    "Skip unsupported OID %s", remaining_oids[error_index - 1]
-                )
-                remaining_oids.pop(error_index - 1)
-                continue
-
-            if error_indication or error_status:
-                raise RuntimeError(
-                    f"Got SNMP error: {error_indication} {error_status} {error_index}"
-                )
-
-            data = {}
-            for oid, raw_value in var_binds:
-                key = str(oid)
-                value = self.cast(raw_value, as_text=key in SNMP_IDENT_OIDS)
-                if value is not None:
-                    data[key] = value
-            return data
-
+            if status and not error and self._version == SnmpVersion.V1:
+                if status == 1 and len(remaining) > 1:
+                    # tooBig. Split only on explicit feedback, never on a timeout.
+                    mode = self._v1_modes[requested] = "split"
+                    continue
+                if status == 2 and 0 < index <= len(remaining):
+                    # noSuchName. One missing scalar invalidates the entire GET.
+                    missing = remaining.pop(index - 1)
+                    _LOGGER.debug("Skip unsupported OID %s", missing)
+                    if mode is None and len(remaining) > 1:
+                        mode = "next"
+                    continue
+            if error or status:
+                raise RuntimeError(f"Got SNMP error: {error} {status} {index}")
+            return self._decode_bindings(bindings)
         return {}
+
+    async def _get_v1_next(
+        self,
+        requested: tuple[str, ...],
+        target: hlapi.UdpTransportTarget | hlapi.Udp6TransportTarget,
+    ) -> dict[str, int | float | str] | None:
+        """Read a sparse batch in a single GETNEXT, checking each exact response OID."""
+        cursors = []
+        for oid in requested:
+            if oid.endswith(".0"):
+                cursors.append(oid[:-2])
+            elif oid == SNMP_OID_INPUT_FREQUENCY_RFC1628:
+                # The UPS-MIB input line index starts at one.
+                cursors.append(oid[:-1] + "0")
+            else:
+                return None
+
+        error, status, index, bindings = await hlapi.next_cmd(
+            self._snmp_engine,
+            self._credentials,
+            target,
+            hlapi.ContextData(),
+            *self.construct_object_types(cursors),
+        )
+        if error:
+            raise RuntimeError(f"Got SNMP error: {error} {status} {index}")
+        if status == 1 or (status == 2 and 0 < index <= len(requested)):
+            return None
+        if status:
+            raise RuntimeError(f"Got SNMP error: {error} {status} {index}")
+        if len(bindings) != len(requested):
+            return None
+        # A missing scalar may return another object's value in the same slot.
+        matches = [
+            pair
+            for oid, pair in zip(requested, bindings, strict=True)
+            if str(pair[0]) == oid
+        ]
+        return self._decode_bindings(matches) if matches else None
+
+    def _decode_bindings(
+        self, bindings: Iterable[hlapi.ObjectType]
+    ) -> dict[str, int | float | str]:
+        """Preserve text identifiers and ignore missing values."""
+        data = {}
+        for oid, raw_value in bindings:
+            key = str(oid)
+            value = self.cast(raw_value, as_text=key in SNMP_IDENT_OIDS)
+            if value is not None:
+                data[key] = value
+        return data
 
     async def get_bulk(
         self,

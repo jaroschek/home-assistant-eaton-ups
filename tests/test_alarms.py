@@ -386,6 +386,9 @@ async def test_counter_loss_and_recovery(
     with (
         patch.object(api_module.hlapi, "get_cmd", AsyncMock(side_effect=replies)),
         patch.object(
+            api_module.hlapi, "next_cmd", AsyncMock(return_value=(None, 2, 1, []))
+        ),
+        patch.object(
             api_module.hlapi, "bulk_cmd", AsyncMock(return_value=rows)
         ) as bulk,
         patch.object(binary_sensor.persistent_notification, "create") as create,

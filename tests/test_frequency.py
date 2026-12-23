@@ -109,7 +109,13 @@ async def test_partial_views(
                 row.append((ObjectName(key), NoSuchObject()))
         replies.append((None, 0, 0, row))
         replies.append((None, 0, 0, []))  # Optional alarm scalars
-        with patch.object(api_module.hlapi, "get_cmd", AsyncMock(side_effect=replies)):
+        with (
+            patch.object(api_module.hlapi, "get_cmd", AsyncMock(side_effect=replies)),
+            # Exercise the original v1 retry path on an agent with no successor.
+            patch.object(
+                api_module.hlapi, "next_cmd", AsyncMock(return_value=(None, 2, 1, []))
+            ),
+        ):
             await coordinator.async_refresh()
         assert coordinator.last_update_success
         assert coordinator.data[SNMP_OID_BATTERY_CAPACITY] == 93
