@@ -18,6 +18,8 @@ from custom_components.eaton_ups.const import (
     SNMP_OID_IDENT_FIRMWARE_VERSION,
     SNMP_OID_IDENT_FIRMWARE_VERSION_XUPS,
     SNMP_OID_IDENT_PART_NUMBER,
+    SNMP_OID_IDENT_PRODUCT_NAME,
+    SNMP_OID_IDENT_PRODUCT_NAME_XUPS,
     SNMP_OID_IDENT_SERIAL_NUMBER,
     SNMP_OID_IDENT_UPS_NAME,
 )
@@ -141,3 +143,35 @@ async def test_device_info_missing_fields_stay_none(
     fields = device_info if isinstance(device_info, dict) else device_info.as_dict()
     assert fields["model"] is None
     assert fields["sw_version"] is None
+
+
+@pytest.mark.parametrize(
+    ("part_number", "eaton_model", "standard_model", "expected"),
+    [
+        ("9PX8KI", "Eaton 9PX 8000i", "9PX", "9PX8KI"),
+        (None, "Eaton 9PX 8000i", "9PX", "Eaton 9PX 8000i"),
+        ("", None, "9PX", "9PX"),
+        (None, None, None, None),
+    ],
+)
+async def test_device_model_fallback(
+    coordinator: SnmpCoordinator,
+    part_number: str | None,
+    eaton_model: str | None,
+    standard_model: str | None,
+    expected: str | None,
+) -> None:
+    """Retain the product code when available and use model text on older cards."""
+    coordinator.data.update(
+        {
+            SNMP_OID_IDENT_PART_NUMBER: part_number,
+            SNMP_OID_IDENT_PRODUCT_NAME: eaton_model,
+            SNMP_OID_IDENT_PRODUCT_NAME_XUPS: standard_model,
+        }
+    )
+    entity = SnmpOutputCumulativeEnergySensorEntity(coordinator)
+    info = entity.device_info
+    fields = info if isinstance(info, dict) else info.as_dict()
+    assert fields["model"] == expected
+    assert fields["identifiers"] == {("eaton_ups", "serial")}
+    assert entity.device_name == "UPS"

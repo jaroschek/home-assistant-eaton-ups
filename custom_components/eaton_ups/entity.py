@@ -80,7 +80,11 @@ class SnmpEntity(CoordinatorEntity[SnmpCoordinator]):
         return DeviceInfo(
             identifiers={(DOMAIN, self.identifier)},
             manufacturer=MANUFACTURER,
-            model=self.get_text(SNMP_OID_IDENT_PART_NUMBER),
+            model=(
+                self.get_text(SNMP_OID_IDENT_PART_NUMBER)
+                or self.get_text(SNMP_OID_IDENT_PRODUCT_NAME)
+                or self.get_text(SNMP_OID_IDENT_PRODUCT_NAME_XUPS)
+            ),
             name=self.device_name,
             serial_number=self.get_text(SNMP_OID_IDENT_SERIAL_NUMBER),
             sw_version=self.get_text(
