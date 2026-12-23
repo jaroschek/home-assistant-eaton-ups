@@ -44,6 +44,7 @@ from .const import (
     SNMP_OID_OUTPUT_CUMULATIVE_ENERGY,
     SNMP_OID_OUTPUT_CURRENT,
     SNMP_OID_OUTPUT_LOAD,
+    SNMP_OID_OUTPUT_LOAD_TOTAL,
     SNMP_OID_OUTPUT_NAME,
     SNMP_OID_OUTPUT_NUM_PHASES,
     SNMP_OID_OUTPUT_PHASE,
@@ -142,6 +143,19 @@ class SnmpCoordinator(DataUpdateCoordinator):
 
         except (RuntimeError, PySnmpError) as err:
             raise UpdateFailed(err) from err
+
+        # Older Network-MS cards can expose only the UPS-wide load. Keep the
+        # main GET unchanged and avoid extra requests on phase-aware cards.
+        if (
+            output_count == 1
+            and data.get(SNMP_OID_OUTPUT_LOAD.replace("index", "1")) is None
+        ):
+            try:
+                data.update(
+                    await self._api.get([SNMP_OID_OUTPUT_LOAD_TOTAL], timeout=2)
+                )
+            except (RuntimeError, PySnmpError, TimeoutError) as err:
+                _LOGGER.debug("Could not read the optional UPS output load: %s", err)
 
         # Keep the regular readings even when optional diagnostics fail.
         try:

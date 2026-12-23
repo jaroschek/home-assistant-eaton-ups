@@ -50,6 +50,7 @@ from .const import (
     SNMP_OID_OUTPUT_CUMULATIVE_ENERGY,
     SNMP_OID_OUTPUT_CURRENT,
     SNMP_OID_OUTPUT_LOAD,
+    SNMP_OID_OUTPUT_LOAD_TOTAL,
     SNMP_OID_OUTPUT_NAME,
     SNMP_OID_OUTPUT_NUM_PHASES,
     SNMP_OID_OUTPUT_SOURCE,
@@ -378,12 +379,23 @@ class SnmpOutputWattsSensorEntity(SnmpOutputSensorEntity):
 
 
 class SnmpOutputLoadSensorEntity(SnmpOutputSensorEntity):
-    """Representation of a Eaton UPS output watts sensor."""
+    """Report each output's load and retain its original entity identifier."""
 
     _attr_native_unit_of_measurement = PERCENTAGE
 
     _name_suffix = "Load"
     _value_oid = SNMP_OID_OUTPUT_LOAD
+
+    def _read_value(self) -> int | None:
+        """Use the total only for output 1 of a confirmed single-phase UPS."""
+        value = self.get_data(self._value_oid)
+        if (
+            value is None
+            and self._value_oid == SNMP_OID_OUTPUT_LOAD.replace("index", "1")
+            and self.get_data(SNMP_OID_OUTPUT_NUM_PHASES) == 1
+        ):
+            value = self.get_data(SNMP_OID_OUTPUT_LOAD_TOTAL)
+        return value if type(value) is int and 0 <= value <= 200 else None
 
 
 class SnmpOutputSourceSensorEntity(SnmpOutputSensorEntity):

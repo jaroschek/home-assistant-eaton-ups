@@ -62,7 +62,7 @@ async def test_refresh_drops_missing_readings(
 ) -> None:
     """Values missing from a successful refresh must not retain stale readings."""
     snmp_api.get.side_effect = [
-        dict(reply) for _ in range(2) for reply in [*BASE_REPLIES, {}]
+        dict(reply) for _ in range(2) for reply in [*BASE_REPLIES, {}, {}]
     ]
     snmp_api.get_bulk.side_effect = [[{"input": 230}], [{"output": 240}], [], []]
     await coordinator.async_refresh()
@@ -90,6 +90,7 @@ async def test_failed_refresh_preserves_previous_data(
     """A failed table read must not publish part of a refresh."""
     snmp_api.get.side_effect = [
         *[dict(reply) for reply in BASE_REPLIES],
+        {},  # Optional single-phase output load
         {},  # Optional alarm scalars
         *[dict(reply) | {"new": 99} for reply in BASE_REPLIES],
     ]
