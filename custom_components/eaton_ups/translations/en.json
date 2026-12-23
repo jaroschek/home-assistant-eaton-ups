@@ -181,6 +181,9 @@
           }
         }
       },
+      "ambient_temperature": {
+        "name": "Ambient temperature"
+      },
       "active_alarms": {
         "name": "Active alarms",
         "state_attributes": {

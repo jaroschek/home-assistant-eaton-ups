@@ -125,6 +125,8 @@ SNMP_OID_OUTPUT_SOURCE = "1.3.6.1.4.1.534.1.4.5.0"
 SNMP_OID_OUTPUT_CUMULATIVE_ENERGY = "1.3.6.1.4.1.534.1.4.7.0"
 SNMP_OID_OUTPUT_STATUS = "1.3.6.1.4.1.534.1.4.10.0"
 
+SNMP_OID_AMBIENT_TEMPERATURE = "1.3.6.1.4.1.534.1.6.1.0"
+
 # Alarm counts and tables. UPS-MIB (RFC 1628) and the Eaton XUPS-MIB each define
 # an active alarm table; a device may populate either or both.
 SNMP_OID_ALARMS_PRESENT = "1.3.6.1.2.1.33.1.6.1.0"

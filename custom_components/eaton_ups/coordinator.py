@@ -19,6 +19,7 @@ from .const import (
     SNMP_IDENT_OIDS,
     SNMP_OID_ALARMS_PRESENT,
     SNMP_OID_ALARMS_PRESENT_XUPS,
+    SNMP_OID_AMBIENT_TEMPERATURE,
     SNMP_OID_BATTERY_ABM_STATUS,
     SNMP_OID_BATTERY_AGED,
     SNMP_OID_BATTERY_CAPACITY,
@@ -58,11 +59,12 @@ from .settings import update_interval
 _LOGGER = logging.getLogger(__name__)
 
 # Limit optional reads to one minimum polling interval in total.
-_ALARM_TIMEOUT = 5
-_ALARM_SCALARS = (
+_DIAGNOSTIC_TIMEOUT = 5
+_DIAGNOSTIC_SCALARS = (
     SNMP_OID_ALARMS_PRESENT,
     SNMP_OID_ALARMS_PRESENT_XUPS,
     SNMP_OID_CONFIG_LOW_BATTERY_TIME,
+    SNMP_OID_AMBIENT_TEMPERATURE,
 )
 
 
@@ -159,15 +161,17 @@ class SnmpCoordinator(DataUpdateCoordinator):
 
         # Keep the regular readings even when optional diagnostics fail.
         try:
-            async with asyncio.timeout(_ALARM_TIMEOUT):
-                await self._read_alarms(data)
+            async with asyncio.timeout(_DIAGNOSTIC_TIMEOUT):
+                await self._read_diagnostics(data)
         except (RuntimeError, PySnmpError, TimeoutError) as err:
-            _LOGGER.debug("Could not finish UPS alarm poll: %s", err)
+            _LOGGER.debug("Could not finish UPS diagnostics poll: %s", err)
         return data
 
-    async def _read_alarms(self, data: dict) -> None:
-        """Poll only populated tables and remember which sources this UPS supports."""
-        data.update(await self._api.get(_ALARM_SCALARS, timeout=_ALARM_TIMEOUT))
+    async def _read_diagnostics(self, data: dict) -> None:
+        """Read optional scalars together and walk only populated alarm tables."""
+        data.update(
+            await self._api.get(_DIAGNOSTIC_SCALARS, timeout=_DIAGNOSTIC_TIMEOUT)
+        )
         tables = []
         for count_oid, prefix in ALARM_TABLES:
             count = data.get(count_oid)
@@ -185,7 +189,7 @@ class SnmpCoordinator(DataUpdateCoordinator):
         """Keep the other MIB's rows if this table times out or is inaccessible."""
         try:
             async for row in self._api.iter_bulk(
-                [prefix], count, timeout=_ALARM_TIMEOUT
+                [prefix], count, timeout=_DIAGNOSTIC_TIMEOUT
             ):
                 data.update(row)
         except (RuntimeError, PySnmpError, TimeoutError) as err:

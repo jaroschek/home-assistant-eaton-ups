@@ -20,9 +20,10 @@ from homeassistant.const import (
     UnitOfEnergy,
     UnitOfFrequency,
     UnitOfPower,
+    UnitOfTemperature,
     UnitOfTime,
 )
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util.dt import get_time_zone
 
@@ -30,6 +31,7 @@ from .alarms import decode_alarms
 from .const import (
     ATTR_SNMP_VALUE,
     SNMP_OID_ALARMS_PRESENT_XUPS,
+    SNMP_OID_AMBIENT_TEMPERATURE,
     SNMP_OID_BATTERY_ABM_STATUS,
     SNMP_OID_BATTERY_CAPACITY,
     SNMP_OID_BATTERY_CURRENT,
@@ -70,6 +72,12 @@ from .entity import SnmpEntity
 PARALLEL_UPDATES = 0
 
 
+def _ambient_temperature(coordinator: SnmpCoordinator) -> int | None:
+    """Validate xupsEnvAmbientTemp in whole degrees Celsius."""
+    value = coordinator.data.get(SNMP_OID_AMBIENT_TEMPERATURE)
+    return value if type(value) is int and -100 <= value <= 200 else None
+
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
@@ -93,6 +101,24 @@ async def async_setup_entry(
         SnmpActiveAlarmsSensorEntity(coordinator),
         SnmpConfigLowBatteryTimeSensorEntity(coordinator),
     ]
+
+    if _ambient_temperature(coordinator) is not None:
+        entities.append(SnmpAmbientTemperatureSensorEntity(coordinator))
+    else:
+        # A card may first report its temperature after the initial refresh.
+        @callback
+        def _discover_temperature() -> None:
+            nonlocal unsubscribe
+            if unsubscribe is None or _ambient_temperature(coordinator) is None:
+                return
+            unsubscribe()
+            unsubscribe = None
+            async_add_entities([SnmpAmbientTemperatureSensorEntity(coordinator)])
+
+        unsubscribe: CALLBACK_TYPE | None = coordinator.async_add_listener(
+            _discover_temperature
+        )
+        entry.async_on_unload(lambda: unsubscribe() if unsubscribe else None)
 
     for index in range(
         1,
@@ -431,6 +457,20 @@ class SnmpOutputStatusSensorEntity(SnmpOutputSensorEntity):
 
     _name_suffix = "Status"
     _value_oid = SNMP_OID_OUTPUT_STATUS
+
+
+class SnmpAmbientTemperatureSensorEntity(SnmpSensorEntity):
+    """Report the ambient temperature near the UPS or its network card."""
+
+    _attr_device_class = SensorDeviceClass.TEMPERATURE
+    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+    _attr_has_entity_name = True
+    _attr_translation_key = "ambient_temperature"
+    _value_oid = SNMP_OID_AMBIENT_TEMPERATURE
+
+    def _read_value(self) -> int | None:
+        """Return unknown during gaps after discovery."""
+        return _ambient_temperature(self.coordinator)
 
 
 class SnmpActiveAlarmsSensorEntity(SnmpSensorEntity):

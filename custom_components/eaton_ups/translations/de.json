@@ -98,6 +98,9 @@
           }
         }
       },
+      "ambient_temperature": {
+        "name": "Umgebungstemperatur"
+      },
       "active_alarms": {
         "name": "Aktive Alarme",
         "state_attributes": {

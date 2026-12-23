@@ -105,6 +105,14 @@ count becomes `unknown`. The attributes can still show confirmed rows.
 both alarm entities remain `unknown`. A missing low-battery threshold affects
 only the threshold sensor.
 
+## Ambient temperature
+
+Home Assistant adds **Ambient temperature** when the UPS first reports a valid
+`xupsEnvAmbientTemp` reading (`1.3.6.1.4.1.534.1.6.1.0`). This sensor measures
+the temperature near the UPS or its network card in whole degrees Celsius.
+If the reading disappears or falls outside the XUPS-MIB range of −100 to
+200 °C, the sensor shows `unknown` until a valid reading returns.
+
 ## Install
 ### HACS
 The easiest way to install this component is by clicking the badge below, which adds this repo as a custom repo in your HASS instance.
