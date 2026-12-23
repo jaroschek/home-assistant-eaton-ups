@@ -64,9 +64,11 @@ class SnmpBinarySensorEntity(SnmpEntity, BinarySensorEntity):
         super().async_write_ha_state()
 
     def _read_problem(self) -> bool | None:
-        """Read a battery flag without interpreting missing data as a clear."""
+        """Only explicit XUPS yes(1) and no(2) flags confirm the battery state."""
         value = self.get_data(self._value_oid)
-        return None if value is None else value == 1
+        if type(value) is not int or value not in (1, 2):
+            return None
+        return value == 1
 
     def _alert_text(self) -> tuple[str, str]:
         """Return the title and message for a battery problem."""

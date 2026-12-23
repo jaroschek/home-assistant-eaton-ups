@@ -60,6 +60,14 @@ The `snmp_value` attribute holds the original integer code. For example,
 Home Assistant shows `unknown` when a reading is missing or the code is
 unrecognized. An unrecognized integer remains available in `snmp_value`.
 
+## Battery warnings
+
+The **Battery Failure**, **Battery Not Present**, **Battery Aged** and
+**Battery Low Capacity** sensors follow the individual Eaton battery flags.
+A value of `1` raises a warning and `2` clears it. Missing or invalid readings,
+including `0`, show as `unknown` and leave any existing notification in place.
+A successful battery test alone does not clear a battery flag.
+
 ## UPS alarms
 
 The integration reads the active alarm tables in both the standard UPS-MIB
