@@ -72,6 +72,11 @@
       "low_battery_time": {
         "name": "Warnschwelle für Restlaufzeit"
       }
+    },
+    "binary_sensor": {
+      "alarm_active": {
+        "name": "Alarm aktiv"
+      }
     }
   }
 }

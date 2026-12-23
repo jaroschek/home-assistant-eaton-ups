@@ -9,7 +9,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import UnitOfTime
 from homeassistant.core import HomeAssistant
 
-from custom_components.eaton_ups import const
+from custom_components.eaton_ups import binary_sensor, const
 from custom_components.eaton_ups.alarms import decode_alarms
 from custom_components.eaton_ups.api import SnmpApi
 from custom_components.eaton_ups.binary_sensor import SnmpAlarmActiveSensorEntity
@@ -259,8 +259,51 @@ async def test_low_battery_time(
     assert sensor.state_class is None
 
 
+async def test_notification_changes_only_for_faults(
+    coordinator: SnmpCoordinator,
+) -> None:
+    """Preserve unresolved problems on incomplete polls, and ignore row order."""
+    coordinator.data.update({SNMP_OID_ALARMS_PRESENT_XUPS: 1, XUPS_ROW + "2": FAULT})
+    with (
+        patch.object(binary_sensor.persistent_notification, "create") as create,
+        patch.object(binary_sensor.persistent_notification, "dismiss") as dismiss,
+        patch("homeassistant.helpers.entity.Entity.async_write_ha_state"),
+    ):
+        binary = SnmpAlarmActiveSensorEntity(coordinator)
+        assert "Internal failure" in create.call_args.args[1]
+        coordinator.data.update(
+            {SNMP_OID_ALARMS_PRESENT_XUPS: 2, XUPS_ROW + "10": INFO}
+        )
+        binary._handle_coordinator_update()
+        create.assert_called_once()
+        coordinator.data.pop(XUPS_ROW + "2")
+        binary._handle_coordinator_update()
+        assert binary.is_on is None
+        dismiss.assert_not_called()
+        coordinator.data.update(
+            {SNMP_OID_ALARMS_PRESENT: 1, STD_ROW + "6": STD_ALARM + "16"}
+        )
+        binary._handle_coordinator_update()
+        assert binary.is_on
+        assert create.call_count == 2
+        message = create.call_args.args[1]
+        assert "Fan failure" in message and "Internal failure" in message
+        assert "On inverter" not in message
+        coordinator.data[SNMP_OID_ALARMS_PRESENT_XUPS] = 1
+        binary._handle_coordinator_update()
+        assert create.call_count == 3
+        assert "Internal failure" not in create.call_args.args[1]
+        assert "Fan failure" in create.call_args.args[1]
+        coordinator.data.pop(STD_ROW + "6")
+        coordinator.data[SNMP_OID_ALARMS_PRESENT] = 0
+        binary._handle_coordinator_update()
+        assert binary.is_on is False
+        binary._handle_coordinator_update()
+        dismiss.assert_called_once()
+
+
 def test_alarm_mapping_and_translations() -> None:
-    """Cover both MIBs and the names of the diagnostic sensors in both languages."""
+    """Cover both MIBs and the names of all three diagnostics in both languages."""
     assert set(ALARM_NAMES) == {
         *(f"{STD_ALARM}{n}" for n in range(1, 25)),
         *(f"{XUPS_ALARM}{n}" for n in [*range(3, 18), *range(20, 45), *range(51, 63)]),
@@ -269,6 +312,7 @@ def test_alarm_mapping_and_translations() -> None:
     root = Path(const.__file__).parent
     for filename in ("strings.json", "translations/en.json", "translations/de.json"):
         entities = json.loads((root / filename).read_text(encoding="utf-8"))["entity"]
+        assert entities["binary_sensor"]["alarm_active"]["name"]
         assert entities["sensor"]["low_battery_time"]["name"]
         sensor = entities["sensor"]["active_alarms"]
         assert sensor["name"] and sensor["state_attributes"]["alarm_oids"]["name"]

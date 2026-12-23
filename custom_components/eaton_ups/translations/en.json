@@ -221,6 +221,11 @@
       "low_battery_time": {
         "name": "Low battery time"
       }
+    },
+    "binary_sensor": {
+      "alarm_active": {
+        "name": "Alarm active"
+      }
     }
   }
 }

@@ -20,7 +20,9 @@ appears only in the UPS history may never appear here.
 
 For example, a 9PX may report both `on_inverter` and `return_from_low_battery`
 in normal operation. **Active alarms** then reads `2` and **Alarm active** is
-`off`.
+`off`. A new fault creates a persistent notification listing the problems.
+The notification updates when the problems change and clears after a complete
+read confirms that no faults remain.
 
 Use the `alarms` attribute of **Active alarms** to match a specific condition.
 The keys are independent of your display language. The `alarm_oids` attribute

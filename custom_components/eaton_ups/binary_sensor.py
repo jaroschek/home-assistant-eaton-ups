@@ -8,12 +8,14 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntity,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import STATE_ON, EntityCategory
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.translation import async_get_cached_translations
 
 from .alarms import decode_alarms
 from .const import (
+    DOMAIN,
     SNMP_OID_ALARMS_PRESENT,
     SNMP_OID_BATTERY_AGED,
     SNMP_OID_BATTERY_FAILURE,
@@ -44,46 +46,53 @@ async def async_setup_entry(
 
 
 class SnmpBinarySensorEntity(SnmpEntity, BinarySensorEntity):
-    """Representation of a Eaton UPS battery binary sensor."""
+    """Notify on confirmed changes to an Eaton UPS problem."""
 
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
     _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _last_alert: tuple[str, ...] | None = None
 
     def __init__(self, coordinator: SnmpCoordinator, index: str = "") -> None:
-        """Initialize a Eaton UPS sensor."""
+        """Initialize an Eaton UPS sensor."""
         super().__init__(coordinator, index)
-        self._attr_native_value = self.coordinator.data.get(self._value_oid)
-        self.update_atert()
+        self.update_alert()
 
     @callback
     def _handle_coordinator_update(self) -> None:
         """Handle updated data from the coordinator."""
-        self._attr_native_value = self.coordinator.data.get(self._value_oid)
-        self.update_atert()
-
+        self.update_alert()
         super().async_write_ha_state()
 
-    @property
-    def is_on(self) -> bool | None:
-        """Return true if the binary sensor is on."""
-        if self._attr_native_value is None:
-            return None
-        return self._attr_native_value == 1
+    def _read_problem(self) -> bool | None:
+        """Read a battery flag without interpreting missing data as a clear."""
+        value = self.get_data(self._value_oid)
+        return None if value is None else value == 1
 
-    def update_atert(self) -> None:
-        """Update alert for binary sensor."""
-        if self._attr_native_value is None:
+    def _alert_text(self) -> tuple[str, str]:
+        """Return the title and message for a battery problem."""
+        return self._attr_name, (
+            f"{self._name_prefix} {self._name_suffix} detected for {self.device_name}"
+        )
+
+    def update_alert(self) -> None:
+        """Keep a notification through unknown readings and update it only on change."""
+        self._attr_is_on = self._read_problem()
+        if self.is_on is None:
             return
-        if self.state == STATE_ON:
-            device_name = self.device_name
+        alert = self._alert_text() if self.is_on else ()
+        if alert == self._last_alert:
+            return
+        if alert:
+            title, message = alert
             persistent_notification.create(
                 self.coordinator.hass,
-                f"{self._name_prefix} {self._name_suffix} detected for {device_name}",
-                title=self._attr_name,
+                message,
+                title=title,
                 notification_id=self._attr_unique_id,
             )
         else:
             persistent_notification.dismiss(self.coordinator.hass, self._attr_unique_id)
+        self._last_alert = alert
 
 
 class SnmpBatteryBinarySensorEntity(SnmpBinarySensorEntity):
@@ -123,17 +132,38 @@ class SnmpBatteryLowCapacitySensorEntity(SnmpBatteryBinarySensorEntity):
 
 
 class SnmpAlarmActiveSensorEntity(SnmpBinarySensorEntity):
-    """Representation of a Eaton UPS active alarm binary sensor."""
+    """Report confirmed faults from either alarm table."""
 
-    _name_prefix = "Alarm"
-    _name_suffix = "Active"
+    _attr_has_entity_name = True
+    _attr_translation_key = "alarm_active"
     _value_oid = SNMP_OID_ALARMS_PRESENT
+    _faults: frozenset[str] = frozenset()
 
-    def update_atert(self) -> None:
-        """Derive the state from the alarm rows, then update the alert."""
+    def _read_problem(self) -> bool | None:
+        """A partial read can confirm new faults but cannot clear existing ones."""
         summary = decode_alarms(self.coordinator.data)
         faults = summary.faults
-        self._attr_native_value = (
-            int(bool(faults)) if summary.complete or faults else None
+        if summary.complete:
+            self._faults = faults
+        elif faults:
+            self._faults |= faults
+        else:
+            return None
+        return bool(self._faults)
+
+    def _alert_text(self) -> tuple[str, str]:
+        """List the actual faults in Home Assistant's configured language."""
+        hass = self.coordinator.hass
+        labels = async_get_cached_translations(
+            hass, hass.config.language, "entity", DOMAIN
         )
-        super().update_atert()
+        root = f"component.{DOMAIN}.entity"
+        title = labels.get(f"{root}.binary_sensor.alarm_active.name", "Alarm active")
+        prefix = f"{root}.sensor.active_alarms.state_attributes.alarms.state."
+        details = [
+            labels.get(prefix + key, key.replace("_", " ").capitalize())
+            for key in sorted(self._faults)
+        ]
+        return f"{self.device_name} – {title}", "\n".join(
+            f"- {item}" for item in details
+        )
