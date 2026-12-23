@@ -2,15 +2,19 @@
 
 import json
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import UnitOfTime
 from homeassistant.core import HomeAssistant
+from pysnmp.error import PySnmpError
+from pysnmp.proto.rfc1902 import Gauge32, Integer, ObjectIdentifier, ObjectName
+from pysnmp.proto.rfc1905 import NoSuchObject
 
+from custom_components.eaton_ups import api as api_module
 from custom_components.eaton_ups import binary_sensor, const
-from custom_components.eaton_ups.alarms import decode_alarms
+from custom_components.eaton_ups.alarms import MAX_ALARM_ROWS, decode_alarms
 from custom_components.eaton_ups.api import SnmpApi
 from custom_components.eaton_ups.binary_sensor import SnmpAlarmActiveSensorEntity
 from custom_components.eaton_ups.const import (
@@ -19,11 +23,13 @@ from custom_components.eaton_ups.const import (
     SNMP_OID_ALARM_DESCR_XUPS,
     SNMP_OID_ALARMS_PRESENT,
     SNMP_OID_ALARMS_PRESENT_XUPS,
+    SNMP_OID_BATTERY_CAPACITY,
     SNMP_OID_CONFIG_LOW_BATTERY_TIME,
 )
 from custom_components.eaton_ups.coordinator import SnmpCoordinator
 from custom_components.eaton_ups.sensor import (
     SnmpActiveAlarmsSensorEntity,
+    SnmpBatteryCapacitySensorEntity,
     SnmpConfigLowBatteryTimeSensorEntity,
 )
 
@@ -208,11 +214,16 @@ async def test_alarm_tables_read_only_when_present(
 ) -> None:
     """Alarm rows are fetched for non-zero counts only."""
     api = MagicMock(spec=SnmpApi)
-    api.get.return_value = {SNMP_OID_ALARMS_PRESENT: 0, SNMP_OID_ALARMS_PRESENT_XUPS: 1}
-    api.get_bulk.return_value = [{f"{XUPS_ROW}5": "1.3.6.1.4.1.534.1.7.3"}]
+    api.get.side_effect = [
+        {},
+        {SNMP_OID_ALARMS_PRESENT: 0, SNMP_OID_ALARMS_PRESENT_XUPS: 1},
+    ]
+    api.iter_bulk.return_value.__aiter__.return_value = [
+        {f"{XUPS_ROW}5": "1.3.6.1.4.1.534.1.7.3"}
+    ]
     coordinator = SnmpCoordinator(hass, entry, api)
     await coordinator.async_refresh()
-    api.get_bulk.assert_called_once_with([XUPS_ROW], 1)
+    api.iter_bulk.assert_called_once_with([XUPS_ROW], 1, timeout=5)
     assert coordinator.data[f"{XUPS_ROW}5"] == "1.3.6.1.4.1.534.1.7.3"
 
 
@@ -257,6 +268,144 @@ async def test_low_battery_time(
     assert sensor.native_value == expected
     assert sensor.native_unit_of_measurement == UnitOfTime.MINUTES
     assert sensor.state_class is None
+
+
+@pytest.mark.parametrize("count", [-1, True, 1.5, "invalid", MAX_ALARM_ROWS + 1])
+async def test_invalid_alarm_count(
+    hass: HomeAssistant, entry: ConfigEntry, count: object
+) -> None:
+    """An invalid counter cannot start a walk or certify an empty table."""
+    api = MagicMock(spec=SnmpApi)
+    api.get.side_effect = [
+        {SNMP_OID_BATTERY_CAPACITY: 90},
+        {SNMP_OID_ALARMS_PRESENT: 0, SNMP_OID_ALARMS_PRESENT_XUPS: count},
+    ]
+    coordinator = SnmpCoordinator(hass, entry, api)
+    await coordinator.async_refresh()
+    api.iter_bulk.assert_not_called()
+    assert coordinator.last_update_success
+    assert not decode_alarms(coordinator.data).complete
+
+
+@pytest.mark.parametrize("scalar_error", [True, False])
+@pytest.mark.parametrize("exc", [RuntimeError, PySnmpError, TimeoutError])
+async def test_alarm_failure_isolated(
+    hass: HomeAssistant, entry: ConfigEntry, scalar_error: bool, exc: type[Exception]
+) -> None:
+    """Optional read failures keep fresh base values and any confirmed faults."""
+    api = MagicMock(spec=SnmpApi)
+    api.get.side_effect = [
+        {SNMP_OID_BATTERY_CAPACITY: 91},
+        exc("Timeout")
+        if scalar_error
+        else {
+            SNMP_OID_ALARMS_PRESENT: 1,
+            SNMP_OID_ALARMS_PRESENT_XUPS: 1,
+            SNMP_OID_CONFIG_LOW_BATTERY_TIME: 5,
+        },
+    ]
+    standard = MagicMock()
+    standard.__aiter__.return_value = [{STD_ROW + "25": STD_ALARM + "3"}]
+    api.iter_bulk.side_effect = [standard, exc("Timeout")]
+    coord = SnmpCoordinator(hass, entry, api)
+    coord.device_identifier = "ups"
+    await coord.async_refresh()
+    capacity = SnmpBatteryCapacitySensorEntity(coord)
+    assert coord.last_update_success and capacity.available
+    assert capacity.native_value == 91
+    assert SnmpActiveAlarmsSensorEntity(coord).native_value is None
+    with patch.object(binary_sensor.persistent_notification, "create") as create:
+        alarm = SnmpAlarmActiveSensorEntity(coord)
+        if scalar_error:
+            assert alarm.is_on is None
+            create.assert_not_called()
+        else:
+            assert alarm.is_on is True
+            assert SnmpConfigLowBatteryTimeSensorEntity(coord).native_value == 5
+            create.assert_called_once()
+
+
+@pytest.mark.parametrize("version", ["1", "3"])
+async def test_late_timeout_preserves_confirmed_rows(
+    hass: HomeAssistant, entry: ConfigEntry, version: str
+) -> None:
+    """Keep the first fault even if a subsequent request for the same table fails."""
+    api = SnmpApi(MagicMock())
+    api._version = version
+    api._target = api._credentials = MagicMock()
+    coord = SnmpCoordinator(hass, entry, api)
+    coord.device_identifier = "ups"
+    counts = [(ObjectName(SNMP_OID_ALARMS_PRESENT_XUPS), Gauge32(5))]
+    base = [(ObjectName(SNMP_OID_BATTERY_CAPACITY), Integer(94))]
+    first = [(ObjectName(XUPS_ROW + "31"), ObjectIdentifier(FAULT))]
+    with (
+        patch.object(
+            api_module.hlapi,
+            "get_cmd",
+            AsyncMock(side_effect=[(None, 0, 0, base), (None, 0, 0, counts)]),
+        ) as get,
+        patch.object(
+            api_module.hlapi,
+            "bulk_cmd",
+            AsyncMock(side_effect=[(None, 0, 0, first), ("Timeout", 0, 0, [])]),
+        ) as bulk,
+        patch.object(binary_sensor.persistent_notification, "create") as create,
+    ):
+        await coord.async_refresh()
+        assert coord.last_update_success
+        assert SnmpAlarmActiveSensorEntity(coord).is_on is True
+        create.assert_called_once()
+        assert SnmpActiveAlarmsSensorEntity(coord).native_value is None
+        assert get.await_args_list[0].args[2] is api._target
+        assert get.await_args_list[1].args[2].retries == 0
+        assert bulk.await_args.args[2].retries == 0
+
+
+@pytest.mark.parametrize("version", ["1", "3"])
+async def test_counter_loss_and_recovery(
+    hass: HomeAssistant, entry: ConfigEntry, version: str
+) -> None:
+    """A missing XUPS counter must not let an empty RFC table clear an alert."""
+    api = SnmpApi(MagicMock())
+    api._version = version
+    api._credentials = api._target = MagicMock()
+    coord = SnmpCoordinator(hass, entry, api)
+    coord.device_identifier = "ups"
+    std = (ObjectName(SNMP_OID_ALARMS_PRESENT), Gauge32(0))
+    xups = ObjectName(SNMP_OID_ALARMS_PRESENT_XUPS)
+    active = (None, 0, 0, [std, (xups, Gauge32(1))])
+    missing = (
+        [(None, 2, 2, []), (None, 0, 0, [std])]
+        if version == "1"
+        else [(None, 0, 0, [std, (xups, NoSuchObject())])]
+    )
+    clear = (None, 0, 0, [std, (xups, Gauge32(0))])
+    base = (None, 0, 0, [(ObjectName(SNMP_OID_BATTERY_CAPACITY), Integer(93))])
+    rows = (None, 0, 0, [(ObjectName(XUPS_ROW + "93"), ObjectIdentifier(FAULT))])
+    replies = [base, active, base, *missing, base, active, base, clear]
+    with (
+        patch.object(api_module.hlapi, "get_cmd", AsyncMock(side_effect=replies)),
+        patch.object(
+            api_module.hlapi, "bulk_cmd", AsyncMock(return_value=rows)
+        ) as bulk,
+        patch.object(binary_sensor.persistent_notification, "create") as create,
+        patch.object(binary_sensor.persistent_notification, "dismiss") as dismiss,
+        patch("homeassistant.helpers.entity.Entity.async_write_ha_state"),
+    ):
+        await coord.async_refresh()
+        alarm = SnmpAlarmActiveSensorEntity(coord)
+        assert alarm.is_on is True
+        create.assert_called_once()
+        for expected in [None, True, False]:
+            await coord.async_refresh()
+            alarm._handle_coordinator_update()
+            assert coord.last_update_success
+            assert alarm.is_on is expected
+            if expected is not False:
+                dismiss.assert_not_called()
+        assert bulk.await_count == 2
+        create.assert_called_once()
+        dismiss.assert_called_once_with(hass, alarm.unique_id)
 
 
 async def test_notification_changes_only_for_faults(

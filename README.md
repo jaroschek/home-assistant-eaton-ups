@@ -36,6 +36,13 @@ the one from your installation.
 {{ 'fan_failure' in (state_attr('sensor.ups_active_alarms', 'alarms') or []) }}
 ```
 
+If a previously available table disappears or returns incomplete data, the
+count becomes `unknown`. The attributes can still show confirmed rows.
+**Alarm active** stays `on` for a confirmed fault and otherwise becomes
+`unknown` until a complete reading is available. If neither table is supported,
+both alarm entities remain `unknown`. A missing low-battery threshold affects
+only the threshold sensor.
+
 ## Install
 ### HACS
 The easiest way to install this component is by clicking the badge below, which adds this repo as a custom repo in your HASS instance.

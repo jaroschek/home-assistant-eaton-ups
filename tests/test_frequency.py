@@ -108,6 +108,7 @@ async def test_partial_views(
             else:
                 row.append((ObjectName(key), NoSuchObject()))
         replies.append((None, 0, 0, row))
+        replies.append((None, 0, 0, []))  # Optional alarm scalars
         with patch.object(api_module.hlapi, "get_cmd", AsyncMock(side_effect=replies)):
             await coordinator.async_refresh()
         assert coordinator.last_update_success

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import timedelta
 
@@ -10,12 +11,12 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from pysnmp.error import PySnmpError
 
+from .alarms import MAX_ALARM_ROWS
 from .api import SnmpApi
 from .const import (
+    ALARM_TABLES,
     DOMAIN,
     SNMP_IDENT_OIDS,
-    SNMP_OID_ALARM_DESCR,
-    SNMP_OID_ALARM_DESCR_XUPS,
     SNMP_OID_ALARMS_PRESENT,
     SNMP_OID_ALARMS_PRESENT_XUPS,
     SNMP_OID_BATTERY_ABM_STATUS,
@@ -55,6 +56,14 @@ from .settings import update_interval
 
 _LOGGER = logging.getLogger(__name__)
 
+# Limit optional reads to one minimum polling interval in total.
+_ALARM_TIMEOUT = 5
+_ALARM_SCALARS = (
+    SNMP_OID_ALARMS_PRESENT,
+    SNMP_OID_ALARMS_PRESENT_XUPS,
+    SNMP_OID_CONFIG_LOW_BATTERY_TIME,
+)
+
 
 class SnmpCoordinator(DataUpdateCoordinator):
     """Data update coordinator."""
@@ -71,6 +80,7 @@ class SnmpCoordinator(DataUpdateCoordinator):
             update_interval=timedelta(seconds=update_interval(entry.data)),
         )
         self._api = api
+        self._seen_alarm_counts: set[str] = set()
 
         self._base_oids = [
             *SNMP_IDENT_OIDS,
@@ -94,9 +104,6 @@ class SnmpCoordinator(DataUpdateCoordinator):
             SNMP_OID_BATTERY_AGED,
             SNMP_OID_BATTERY_LOW_CAPACITY,
             SNMP_OID_BATTERY_TEST_STATUS,
-            SNMP_OID_ALARMS_PRESENT,
-            SNMP_OID_ALARMS_PRESENT_XUPS,
-            SNMP_OID_CONFIG_LOW_BATTERY_TIME,
         ]
 
     async def _update_data(self) -> dict:
@@ -133,22 +140,42 @@ class SnmpCoordinator(DataUpdateCoordinator):
                 ):
                     data.update(result)
 
-            # The alarm tables are empty when no alarm is active, so only read
-            # as many rows as the device reports.
-            for count_oid, descr_oid in (
-                (SNMP_OID_ALARMS_PRESENT, SNMP_OID_ALARM_DESCR),
-                (SNMP_OID_ALARMS_PRESENT_XUPS, SNMP_OID_ALARM_DESCR_XUPS),
-            ):
-                alarm_count = data.get(count_oid, 0)
-                if alarm_count > 0:
-                    for result in await self._api.get_bulk(
-                        [descr_oid.replace("index", "")], alarm_count
-                    ):
-                        data.update(result)
-
         except (RuntimeError, PySnmpError) as err:
             raise UpdateFailed(err) from err
+
+        # Keep the regular readings even when optional diagnostics fail.
+        try:
+            async with asyncio.timeout(_ALARM_TIMEOUT):
+                await self._read_alarms(data)
+        except (RuntimeError, PySnmpError, TimeoutError) as err:
+            _LOGGER.debug("Could not finish UPS alarm poll: %s", err)
         return data
+
+    async def _read_alarms(self, data: dict) -> None:
+        """Poll only populated tables and remember which sources this UPS supports."""
+        data.update(await self._api.get(_ALARM_SCALARS, timeout=_ALARM_TIMEOUT))
+        tables = []
+        for count_oid, prefix in ALARM_TABLES:
+            count = data.get(count_oid)
+            if type(count) is int and 0 <= count <= MAX_ALARM_ROWS:
+                self._seen_alarm_counts.add(count_oid)
+                if count:
+                    tables.append(self._read_alarm_table(data, prefix, count))
+            elif count_oid in self._seen_alarm_counts:
+                # Missing after previously reporting is different from unsupported.
+                data[count_oid] = None
+        if tables:
+            await asyncio.gather(*tables)
+
+    async def _read_alarm_table(self, data: dict, prefix: str, count: int) -> None:
+        """Keep the other MIB's rows if this table times out or is inaccessible."""
+        try:
+            async for row in self._api.iter_bulk(
+                [prefix], count, timeout=_ALARM_TIMEOUT
+            ):
+                data.update(row)
+        except (RuntimeError, PySnmpError, TimeoutError) as err:
+            _LOGGER.debug("Could not read UPS alarm table %s: %s", prefix, err)
 
     async def _async_update_data(self) -> dict:
         """Fetch the latest data from the source."""

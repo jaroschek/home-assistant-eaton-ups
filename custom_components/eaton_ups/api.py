@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+from collections.abc import AsyncIterator, Iterable
+from copy import copy
 
 import pysnmp.hlapi.v3arch.asyncio as hlapi
 from homeassistant.config_entries import ConfigEntry
@@ -97,8 +98,23 @@ class SnmpApi:
         """Prepare desired objects from a list of OIDs."""
         return [hlapi.ObjectType(hlapi.ObjectIdentity(oid.rstrip("."))) for oid in oids]
 
-    async def get(self, oids: Iterable[str]) -> dict[str, int | float | str]:
-        """Get data for the given OIDs."""
+    def _request_target(
+        self, timeout: float | None
+    ) -> hlapi.UdpTransportTarget | hlapi.Udp6TransportTarget:
+        """Use a single attempt for time-limited reads without changing the UPS target."""
+        if timeout is None:
+            return self._target
+        # Cancelling an asyncio wait alone does not stop PySNMP's transport retries.
+        target = copy(self._target)
+        target.timeout = timeout
+        target.retries = 0
+        return target
+
+    async def get(
+        self, oids: Iterable[str], *, timeout: float | None = None
+    ) -> dict[str, int | float | str]:
+        """Get data for the given OIDs, optionally with a single-attempt timeout."""
+        target = self._request_target(timeout)
         remaining_oids = list(oids)
         while remaining_oids:
             _LOGGER.debug("Get OID(s) %s", remaining_oids)
@@ -110,7 +126,7 @@ class SnmpApi:
             ) = await hlapi.get_cmd(
                 self._snmp_engine,
                 self._credentials,
-                self._target,
+                target,
                 hlapi.ContextData(),
                 *self.construct_object_types(remaining_oids),
             )
@@ -150,16 +166,27 @@ class SnmpApi:
         start_from: int = 1,
     ) -> list[dict[str, int | float | str]]:
         """Get the requested number of rows from SNMP table columns."""
+        return [row async for row in self.iter_bulk(oids, count, start_from)]
+
+    async def iter_bulk(
+        self,
+        oids: Iterable[str],
+        count: int,
+        start_from: int = 1,
+        *,
+        timeout: float | None = None,
+    ) -> AsyncIterator[dict[str, int | float | str]]:
+        """Yield each row as it arrives, even if a later request fails."""
         roots = [oid.rstrip(".") for oid in oids]
         _LOGGER.debug("Get %s bulk OID(s) %s", count, roots)
         if count <= 0 or not roots:
-            return []
+            return
 
         request_oids = roots
         if start_from > 1:
             request_oids = [f"{root}.{start_from - 1}" for root in roots]
 
-        result = []
+        target = self._request_target(timeout)
         remaining = count
         var_binds = self.construct_object_types(request_oids)
         while remaining and roots:
@@ -172,7 +199,7 @@ class SnmpApi:
             ) = await hlapi.bulk_cmd(
                 self._snmp_engine,
                 self._credentials,
-                self._target,
+                target,
                 hlapi.ContextData(),
                 0,
                 min(4, remaining),
@@ -219,15 +246,13 @@ class SnmpApi:
                         items[oid] = value
 
                 if finished:
-                    return result
-                result.append(items)
+                    return
+                yield items
                 remaining -= 1
                 if not remaining:
-                    return result
+                    return
 
             var_binds = list(rows[-1])
-
-        return result
 
     async def get_bulk_auto(
         self,
