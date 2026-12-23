@@ -6,6 +6,60 @@
 
 Custom Home Assistant integration for Eaton UPS devices and sensors through SNMP.
 
+## Upgrading to 1.7.0
+
+**Breaking change for automations and templates.** Six sensors now use named
+states. Existing comparisons against numeric codes will stop matching. Entity
+IDs and unique IDs stay the same. You can keep your existing UPS configuration.
+
+Review state triggers (`from`, `to`, `not_from`, `not_to`), conditions, templates
+and dashboard cards that reference these sensors. In the visual editor, select
+the state again. In YAML, use the keys below regardless of your display language.
+For example, change `to: "3"` to `to: failed` for **Battery Test Status**.
+The same code means `protected` for **Output Status**.
+
+| Old code | Battery ABM Status | Battery Test Status |
+|---|---|---|
+| 1 | `charging` | `device_unknown` |
+| 2 | `discharging` | `passed` |
+| 3 | `floating` | `failed` |
+| 4 | `resting` | `in_progress` |
+| 5 | `device_unknown` | `not_supported` |
+| 6 | `disconnected` | `inhibited` |
+| 7 | `under_test` | `scheduled` |
+| 8 | `check_battery` | — |
+
+| Old code | Input Source | Output Source |
+|---|---|---|
+| 1 | `other` | `other` |
+| 2 | `no_source` | `no_source` |
+| 3 | `primary_utility` | `normal` |
+| 4 | `bypass_feed` | `bypass` |
+| 5 | `secondary_utility` | `battery` |
+| 6 | `generator` | `booster` |
+| 7 | `flywheel` | `reducer` |
+| 8 | `fuel_cell` | `parallel_capacity` |
+| 9 | — | `parallel_redundant` |
+| 10 | — | `high_efficiency_mode` |
+| 11 | — | `maintenance_bypass` |
+| 12 | — | `ess_mode` |
+
+| Old code | Input Status | Output Status |
+|---|---|---|
+| 0 | `device_unknown` | `device_unknown` |
+| 1 | `bad` | `not_powered` |
+| 2 | `good` | `not_protected` |
+| 3 | — | `protected` |
+| 4 | — | `powered_no_continuity` |
+
+The `snmp_value` attribute holds the original integer code. For example,
+`{{ state_attr('sensor.ups_battery_test_status', 'snmp_value') }}` returns
+`3` when the test failed. Substitute your own entity ID.
+
+`device_unknown` means the UPS explicitly reported an unknown status.
+Home Assistant shows `unknown` when a reading is missing or the code is
+unrecognized. An unrecognized integer remains available in `snmp_value`.
+
 ## UPS alarms
 
 The integration reads the active alarm tables in both the standard UPS-MIB

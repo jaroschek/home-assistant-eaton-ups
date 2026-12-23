@@ -86,68 +86,99 @@
     "sensor": {
       "abm_status": {
         "state": {
-          "1": "Battery Charging",
-          "2": "Battery Discharging",
-          "3": "Battery Floating",
-          "4": "Battery Resting",
-          "5": "Unknown",
-          "6": "Battery Disconnected",
-          "7": "Battery Under Test",
-          "8": "Check Battery"
+          "charging": "Charging",
+          "discharging": "Discharging",
+          "floating": "Float charging",
+          "resting": "Resting",
+          "device_unknown": "Unknown (reported by UPS)",
+          "disconnected": "Battery disconnected",
+          "under_test": "Battery under test",
+          "check_battery": "Check battery"
+        },
+        "state_attributes": {
+          "snmp_value": {
+            "name": "SNMP value"
+          }
         }
       },
       "battery_test_status": {
         "state": {
-          "1": "Unknow",
-          "2": "Passed",
-          "3": "Failed",
-          "4": "In Progress",
-          "5": "Not Supported",
-          "6": "Inhibited",
-          "7": "Scheduled"
+          "device_unknown": "Unknown (reported by UPS)",
+          "passed": "Passed",
+          "failed": "Failed",
+          "in_progress": "In progress",
+          "not_supported": "Not supported",
+          "inhibited": "Test inhibited",
+          "scheduled": "Scheduled"
+        },
+        "state_attributes": {
+          "snmp_value": {
+            "name": "SNMP value"
+          }
         }
       },
       "input_source": {
         "state": {
-          "1": "Other",
-          "2": "None",
-          "3": "Primary Utility",
-          "4": "Bypass Feed",
-          "5": "secondary Utility",
-          "6": "Generator",
-          "7": "Flywheel",
-          "8": "Fuelcell"
+          "other": "Other",
+          "no_source": "No external source",
+          "primary_utility": "Primary utility",
+          "bypass_feed": "Bypass feed",
+          "secondary_utility": "Secondary utility",
+          "generator": "Generator",
+          "flywheel": "Flywheel",
+          "fuel_cell": "Fuel cell"
+        },
+        "state_attributes": {
+          "snmp_value": {
+            "name": "SNMP value"
+          }
         }
       },
       "input_status": {
         "state": {
-          "1": "Bad",
-          "2": "Good"
+          "device_unknown": "Unknown (reported by UPS)",
+          "bad": "Input missing or out of range",
+          "good": "Input within range"
+        },
+        "state_attributes": {
+          "snmp_value": {
+            "name": "SNMP value"
+          }
         }
       },
       "output_source": {
         "state": {
-          "1": "Other",
-          "2": "None",
-          "3": "Normal",
-          "4": "Bypass",
-          "5": "Battery",
-          "6": "Booster",
-          "7": "Reducer",
-          "8": "Parallel Capacity",
-          "9": "Parallel Redundant",
-          "10": "High Efficiency Mode",
-          "11": "Maintenance Bypass",
-          "12": "ESS Mode"
+          "other": "Other",
+          "no_source": "No output power",
+          "normal": "Normal operation",
+          "bypass": "Bypass",
+          "battery": "Battery",
+          "booster": "Voltage boost",
+          "reducer": "Voltage reduction",
+          "parallel_capacity": "Parallel for capacity",
+          "parallel_redundant": "Parallel for redundancy",
+          "high_efficiency_mode": "High efficiency mode",
+          "maintenance_bypass": "Maintenance bypass",
+          "ess_mode": "Energy Saver System (ESS)"
+        },
+        "state_attributes": {
+          "snmp_value": {
+            "name": "SNMP value"
+          }
         }
       },
       "output_status": {
         "state": {
-          "0": "Unknow",
-          "1": "Output Not Powered",
-          "2": "Output Not Protected",
-          "3": "Output Protected",
-          "4": "Output Powered No Continuity"
+          "device_unknown": "Unknown (reported by UPS)",
+          "not_powered": "Output not powered",
+          "not_protected": "Output powered but unprotected",
+          "protected": "Output powered and protected",
+          "powered_no_continuity": "Output powered with continuity disabled"
+        },
+        "state_attributes": {
+          "snmp_value": {
+            "name": "SNMP value"
+          }
         }
       },
       "active_alarms": {

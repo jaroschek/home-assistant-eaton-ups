@@ -1,6 +1,103 @@
 {
   "entity": {
     "sensor": {
+      "abm_status": {
+        "state": {
+          "charging": "Wird geladen",
+          "discharging": "Wird entladen",
+          "floating": "Erhaltungsladung",
+          "resting": "Ruhephase",
+          "device_unknown": "Unbekannt (von der USV gemeldet)",
+          "disconnected": "Batterie getrennt",
+          "under_test": "Batterietest läuft",
+          "check_battery": "Batterie prüfen"
+        },
+        "state_attributes": {
+          "snmp_value": {
+            "name": "SNMP-Wert"
+          }
+        }
+      },
+      "battery_test_status": {
+        "state": {
+          "device_unknown": "Unbekannt (von der USV gemeldet)",
+          "passed": "Bestanden",
+          "failed": "Fehlgeschlagen",
+          "in_progress": "Test läuft",
+          "not_supported": "Nicht unterstützt",
+          "inhibited": "Test gesperrt",
+          "scheduled": "Eingeplant"
+        },
+        "state_attributes": {
+          "snmp_value": {
+            "name": "SNMP-Wert"
+          }
+        }
+      },
+      "input_source": {
+        "state": {
+          "other": "Sonstige Quelle",
+          "no_source": "Keine externe Quelle",
+          "primary_utility": "Primäre Netzeinspeisung",
+          "bypass_feed": "Bypass-Einspeisung",
+          "secondary_utility": "Sekundäre Netzeinspeisung",
+          "generator": "Generator",
+          "flywheel": "Schwungradspeicher",
+          "fuel_cell": "Brennstoffzelle"
+        },
+        "state_attributes": {
+          "snmp_value": {
+            "name": "SNMP-Wert"
+          }
+        }
+      },
+      "input_status": {
+        "state": {
+          "device_unknown": "Unbekannt (von der USV gemeldet)",
+          "bad": "Eingang fehlt oder liegt außerhalb der Toleranz",
+          "good": "Eingang innerhalb der Toleranz"
+        },
+        "state_attributes": {
+          "snmp_value": {
+            "name": "SNMP-Wert"
+          }
+        }
+      },
+      "output_source": {
+        "state": {
+          "other": "Sonstige Quelle",
+          "no_source": "Keine Ausgangsversorgung",
+          "normal": "Normalbetrieb",
+          "bypass": "Bypass",
+          "battery": "Batteriebetrieb",
+          "booster": "Spannungsanhebung",
+          "reducer": "Spannungsabsenkung",
+          "parallel_capacity": "Parallelbetrieb zur Leistungserhöhung",
+          "parallel_redundant": "Redundanter Parallelbetrieb",
+          "high_efficiency_mode": "Hocheffizienzbetrieb",
+          "maintenance_bypass": "Wartungsbypass",
+          "ess_mode": "Energiesparbetrieb (ESS)"
+        },
+        "state_attributes": {
+          "snmp_value": {
+            "name": "SNMP-Wert"
+          }
+        }
+      },
+      "output_status": {
+        "state": {
+          "device_unknown": "Unbekannt (von der USV gemeldet)",
+          "not_powered": "Ausgang ohne Spannung",
+          "not_protected": "Ausgang versorgt, aber ungeschützt",
+          "protected": "Ausgang versorgt und geschützt",
+          "powered_no_continuity": "Ausgang versorgt, Überbrückung deaktiviert"
+        },
+        "state_attributes": {
+          "snmp_value": {
+            "name": "SNMP-Wert"
+          }
+        }
+      },
       "active_alarms": {
         "name": "Aktive Alarme",
         "state_attributes": {

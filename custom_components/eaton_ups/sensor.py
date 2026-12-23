@@ -28,6 +28,7 @@ from homeassistant.util.dt import get_time_zone
 
 from .alarms import decode_alarms
 from .const import (
+    ATTR_SNMP_VALUE,
     SNMP_OID_ALARMS_PRESENT_XUPS,
     SNMP_OID_BATTERY_ABM_STATUS,
     SNMP_OID_BATTERY_CAPACITY,
@@ -119,13 +120,22 @@ class SnmpSensorEntity(SnmpEntity, SensorEntity):
 
     _multiplier: float | None = None
     _options_enum: type[Enum] | None = None
+    _snmp_value: int | None = None
 
     def __init__(self, coordinator: SnmpCoordinator, index: str = "") -> None:
         """Initialize a Eaton UPS sensor."""
         super().__init__(coordinator, index)
         if self._options_enum is not None:
-            self._attr_options = [member.value for member in self._options_enum]
+            self._attr_options = [member.name for member in self._options_enum]
         self._attr_native_value = self._read_value()
+
+    @property
+    def extra_state_attributes(self) -> dict[str, int | float | str | None]:
+        """Include the original SNMP code alongside the translated enum state."""
+        attributes = super().extra_state_attributes
+        if self._options_enum is not None:
+            attributes[ATTR_SNMP_VALUE] = self._snmp_value
+        return attributes
 
     @callback
     def _handle_coordinator_update(self) -> None:
@@ -136,6 +146,15 @@ class SnmpSensorEntity(SnmpEntity, SensorEntity):
     def _read_value(self) -> int | float | str | None:
         """Read this sensor's value, treating missing readings as unknown."""
         value = self.coordinator.data.get(self._value_oid)
+        if self._options_enum is not None:
+            self._snmp_value = value if type(value) is int else None
+            if self._snmp_value is None:
+                return None
+            try:
+                return self._options_enum(self._snmp_value).name
+            except ValueError:
+                # Preserve unrecognized codes for diagnostics without inventing a state.
+                return None
         if value in (None, ""):
             return None
         if self._multiplier is not None:

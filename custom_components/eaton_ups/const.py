@@ -20,6 +20,7 @@ ATTR_NAME = "name"
 ATTR_HOST = "host"
 ATTR_PORT = "port"
 ATTR_UPDATE_INTERVAL = "update_interval"
+ATTR_SNMP_VALUE = "snmp_value"
 ATTR_VERSION = "version"
 ATTR_COMMUNITY = "community"
 ATTR_USERNAME = "username"
@@ -245,23 +246,24 @@ class YesNo(Enum):
     no = 2
 
 
+# The member names are public Home Assistant states. Values are Eaton SNMP codes.
 class AbmStatus(Enum):
-    """Values for ABM Status."""
+    """Advanced Battery Management status."""
 
-    battery_charging = 1
-    battery_discharging = 2
-    battery_floating = 3
-    battery_resting = 4
-    unknown = 5
-    battery_disconnected = 6
-    battery_under_test = 7
+    charging = 1
+    discharging = 2
+    floating = 3
+    resting = 4
+    device_unknown = 5
+    disconnected = 6
+    under_test = 7
     check_battery = 8
 
 
 class BatteryTestStatus(Enum):
     """Values for Battery Test Status."""
 
-    unknow = 1
+    device_unknown = 1
     passed = 2
     failed = 3
     in_progress = 4
@@ -274,19 +276,19 @@ class InputSource(Enum):
     """Values for Input Source."""
 
     other = 1
-    none = 2
+    no_source = 2
     primary_utility = 3
     bypass_feed = 4
     secondary_utility = 5
     generator = 6
     flywheel = 7
-    fuelcell = 8
+    fuel_cell = 8
 
 
 class InputStatus(Enum):
-    """Values for Inoput Status."""
+    """Values for Input Status."""
 
-    unknown = 0
+    device_unknown = 0
     bad = 1
     good = 2
 
@@ -295,7 +297,7 @@ class OutputSource(Enum):
     """Values for Output Source."""
 
     other = 1
-    none = 2
+    no_source = 2
     normal = 3
     bypass = 4
     battery = 5
@@ -311,8 +313,8 @@ class OutputSource(Enum):
 class OutputStatus(Enum):
     """Values for Output Status."""
 
-    unknow = 0
-    output_pot_powered = 1
-    output_not_protected = 2
-    output_protected = 3
-    output_powered_no_continuity = 4
+    device_unknown = 0
+    not_powered = 1
+    not_protected = 2
+    protected = 3
+    powered_no_continuity = 4
