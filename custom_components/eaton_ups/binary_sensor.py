@@ -12,8 +12,8 @@ from homeassistant.const import STATE_ON, EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .alarms import decode_alarms
 from .const import (
-    ALARMS_INFORMATIONAL,
     SNMP_OID_ALARMS_PRESENT,
     SNMP_OID_BATTERY_AGED,
     SNMP_OID_BATTERY_FAILURE,
@@ -21,7 +21,7 @@ from .const import (
     SNMP_OID_BATTERY_NOT_PRESENT,
 )
 from .coordinator import SnmpCoordinator
-from .entity import SnmpEntity, active_alarm_oids
+from .entity import SnmpEntity
 
 PARALLEL_UPDATES = 0
 
@@ -131,14 +131,9 @@ class SnmpAlarmActiveSensorEntity(SnmpBinarySensorEntity):
 
     def update_atert(self) -> None:
         """Derive the state from the alarm rows, then update the alert."""
-        # Informational rows (normal states and events) are not faults; unknown
-        # alarm OIDs count as faults so a real alarm is never hidden. An unknown
-        # (None) state leaves any existing notification untouched.
-        alarm_oids = active_alarm_oids(self.coordinator.data)
-        if alarm_oids is None:
-            self._attr_native_value = None
-        else:
-            self._attr_native_value = int(
-                any(oid not in ALARMS_INFORMATIONAL for oid in alarm_oids)
-            )
+        summary = decode_alarms(self.coordinator.data)
+        faults = summary.faults
+        self._attr_native_value = (
+            int(bool(faults)) if summary.complete or faults else None
+        )
         super().update_atert()

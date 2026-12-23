@@ -1,0 +1,77 @@
+{
+  "entity": {
+    "sensor": {
+      "active_alarms": {
+        "name": "Aktive Alarme",
+        "state_attributes": {
+          "alarms": {
+            "name": "Alarme",
+            "state": {
+              "battery_bad": "Batterie muss ersetzt werden",
+              "on_battery": "Batteriebetrieb",
+              "low_battery": "Niedriger Batteriestand",
+              "depleted_battery": "Batterie entladen",
+              "temperature_bad": "Temperatur außerhalb der Toleranz",
+              "input_bad": "Eingang außerhalb der Toleranz",
+              "output_bad": "Ausgang außerhalb der Toleranz",
+              "output_overload": "Ausgang überlastet",
+              "on_bypass": "Bypassbetrieb",
+              "bypass_bad": "Bypass gestört",
+              "output_off_as_requested": "Ausgang wie angefordert abgeschaltet",
+              "ups_off_as_requested": "USV wie angefordert abgeschaltet",
+              "charger_failed": "Ladegerät ausgefallen",
+              "output_off": "Ausgang abgeschaltet",
+              "ups_system_off": "USV-System abgeschaltet",
+              "fan_failure": "Lüfterausfall",
+              "fuse_failure": "Sicherung ausgefallen",
+              "general_fault": "Allgemeine Störung",
+              "diagnostic_test_failed": "Diagnosetest fehlgeschlagen",
+              "communications_lost": "Kommunikation unterbrochen",
+              "awaiting_power": "Warten auf Netzversorgung",
+              "shutdown_pending": "Abschaltung ausstehend",
+              "shutdown_imminent": "Abschaltung steht unmittelbar bevor",
+              "test_in_progress": "Test läuft",
+              "utility_power_restored": "Netzversorgung wiederhergestellt",
+              "return_from_low_battery": "Batteriestand wieder ausreichend",
+              "internal_failure": "Interner Fehler",
+              "inverter_failure": "Wechselrichter ausgefallen",
+              "building_alarm": "Gebäudealarm",
+              "on_inverter": "Wechselrichterbetrieb",
+              "breaker_open": "Leistungsschalter geöffnet",
+              "alarm_entry_added": "Alarm hinzugefügt",
+              "alarm_entry_removed": "Alarm entfernt",
+              "ambient_temperature_bad": "Umgebungstemperatur außerhalb der Toleranz",
+              "loss_of_redundancy": "Redundanz verloren",
+              "power_switch_bad": "Leistungsschalter defekt",
+              "module_failure": "Modul ausgefallen",
+              "on_alternate_power_source": "Betrieb an alternativer Stromquelle",
+              "alternate_power_not_available": "Alternative Stromquelle nicht verfügbar",
+              "notice_condition": "Hinweis der USV",
+              "remote_temperature_bad": "Temperatur am externen Sensor außerhalb der Toleranz",
+              "remote_humidity_bad": "Luftfeuchte am externen Sensor außerhalb der Toleranz",
+              "on_maintenance_bypass": "Wartungsbypass aktiv",
+              "output_not_protected": "Ausgang ungeschützt",
+              "charger_voltage": "Ladespannung gestört",
+              "short_circuit": "Kurzschluss",
+              "emergency_switch_off": "Notabschaltung",
+              "battery_not_present": "Batterie fehlt",
+              "thermal_overload": "Thermische Überlastung",
+              "input_wiring_fault": "Verdrahtungsfehler am Eingang",
+              "battery_communication_lost": "Kommunikation mit der Batterie unterbrochen",
+              "on_buck": "Spannungsabsenkung aktiv",
+              "on_boost": "Spannungsanhebung aktiv",
+              "on_high_efficiency": "Hocheffizienzbetrieb",
+              "degraded_mode": "Eingeschränkter Betrieb"
+            }
+          },
+          "alarm_oids": {
+            "name": "Alarm-OIDs"
+          }
+        }
+      },
+      "low_battery_time": {
+        "name": "Warnschwelle für Restlaufzeit"
+      }
+    }
+  }
+}

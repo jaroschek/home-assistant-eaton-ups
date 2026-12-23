@@ -83,6 +83,7 @@ async def test_numeric_firmware_on_both_platforms(
         create.assert_called_once()
         assert "Eaton" in create.call_args.args[1]
     assert len(added) == 19
+    assert len({entity.unique_id for entity in added}) == len(added)
     for entity in added:
         if hasattr(devices, "async_get_or_create_from_info"):
             device = devices.async_get_or_create_from_info(

@@ -6,6 +6,34 @@
 
 Custom Home Assistant integration for Eaton UPS devices and sensors through SNMP.
 
+## UPS alarms
+
+The integration reads the active alarm tables in both the standard UPS-MIB
+and Eaton's XUPS-MIB. These tables show current conditions. An event that
+appears only in the UPS history may never appear here.
+
+| Diagnostic entity | What it reports |
+|---|---|
+| **Active alarms** | Number of distinct conditions, including informational entries. The same condition reported by both tables counts once. |
+| **Alarm active** | A problem when at least one fault is confirmed. Use this binary sensor for general alert automations. |
+| **Low battery time** | The configured threshold in minutes at which the UPS declares a low battery. **Battery Remaining** shows the current runtime estimate. |
+
+For example, a 9PX may report both `on_inverter` and `return_from_low_battery`
+in normal operation. **Active alarms** then reads `2` and **Alarm active** is
+`off`.
+
+Use the `alarms` attribute of **Active alarms** to match a specific condition.
+The keys are independent of your display language. The `alarm_oids` attribute
+contains the original SNMP identifiers, including both OIDs for a shared
+condition. Unknown OIDs remain visible and count as faults.
+
+This template checks for a fan failure. Replace the example entity ID with
+the one from your installation.
+
+```jinja
+{{ 'fan_failure' in (state_attr('sensor.ups_active_alarms', 'alarms') or []) }}
+```
+
 ## Install
 ### HACS
 The easiest way to install this component is by clicking the badge below, which adds this repo as a custom repo in your HASS instance.

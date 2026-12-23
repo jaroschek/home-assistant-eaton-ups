@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from enum import Enum
+from typing import Any
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -25,8 +26,8 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util.dt import get_time_zone
 
+from .alarms import decode_alarms
 from .const import (
-    ALARM_NAMES,
     SNMP_OID_ALARMS_PRESENT_XUPS,
     SNMP_OID_BATTERY_ABM_STATUS,
     SNMP_OID_BATTERY_CAPACITY,
@@ -62,7 +63,7 @@ from .const import (
     OutputStatus,
 )
 from .coordinator import SnmpCoordinator
-from .entity import SnmpEntity, active_alarm_oids
+from .entity import SnmpEntity
 
 PARALLEL_UPDATES = 0
 
@@ -109,20 +110,6 @@ async def async_setup_entry(
         entities.append(SnmpOutputLoadSensorEntity(coordinator, index))
 
     async_add_entities(entities)
-
-
-def decode_alarms(data: dict) -> list[str] | None:
-    """Return the readable names of the active alarms found in the SNMP data.
-
-    Unknown alarm OIDs are kept as the raw OID so no alarm is hidden. Returns
-    None when the alarm state is unknown.
-    """
-    alarm_oids = active_alarm_oids(data)
-    if alarm_oids is None:
-        return None
-    names = [ALARM_NAMES.get(oid, oid) for oid in alarm_oids]
-    # The two MIBs name the same condition with different OIDs; list it once.
-    return list(dict.fromkeys(names))
 
 
 class SnmpSensorEntity(SnmpEntity, SensorEntity):
@@ -416,38 +403,43 @@ class SnmpOutputStatusSensorEntity(SnmpOutputSensorEntity):
 
 
 class SnmpActiveAlarmsSensorEntity(SnmpSensorEntity):
-    """Representation of the decoded active alarms of a Eaton UPS."""
+    """Count distinct alarm conditions, including informational entries."""
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
-
-    _name_prefix = "Active"
-    _name_suffix = "Alarms"
-    # Only used for the unique id; the value comes from the alarm table rows.
+    _attr_has_entity_name = True
+    _attr_translation_key = "active_alarms"
+    # Keep one identity even if the device only supports the standard table.
     _value_oid = SNMP_OID_ALARMS_PRESENT_XUPS
 
     def _read_value(self) -> int | None:
-        """Return the number of distinct active alarms, None if unknown."""
-        alarms = self._alarms
-        return None if alarms is None else len(alarms)
+        """Publish a total only when every expected row was read."""
+        self._summary = decode_alarms(self.coordinator.data)
+        return len(self._summary.alarms) if self._summary.complete else None
 
     @property
-    def _alarms(self) -> list[str] | None:
-        """Return the names of the active alarms."""
-        return decode_alarms(self.coordinator.data)
-
-    @property
-    def extra_state_attributes(self):
-        """Return the state attributes, including the alarm names."""
-        return {**super().extra_state_attributes, "alarms": self._alarms}
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Expose stable keys and the original OIDs, including confirmed partial rows."""
+        summary = self._summary
+        known = summary.complete or bool(summary.oids)
+        return {
+            **super().extra_state_attributes,
+            "alarms": list(summary.alarms) if known else None,
+            "alarm_oids": list(summary.oids) if known else None,
+        }
 
 
 class SnmpConfigLowBatteryTimeSensorEntity(SnmpSensorEntity):
-    """Representation of the configured low battery runtime of a Eaton UPS."""
+    """Report the configured low-battery threshold in minutes."""
 
     _attr_device_class = SensorDeviceClass.DURATION
     _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_has_entity_name = True
     _attr_native_unit_of_measurement = UnitOfTime.MINUTES
-
-    _name_prefix = "Low Battery"
-    _name_suffix = "Time"
+    _attr_state_class = None
+    _attr_translation_key = "low_battery_time"
     _value_oid = SNMP_OID_CONFIG_LOW_BATTERY_TIME
+
+    def _read_value(self) -> int | None:
+        """An unsupported setting must not look like a zero-minute threshold."""
+        value = self.coordinator.data.get(self._value_oid)
+        return value if type(value) is int and value >= 0 else None

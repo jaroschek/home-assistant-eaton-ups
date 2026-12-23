@@ -1,27 +1,36 @@
 """Tests for the alarm sensors, alarm decoding and alarm table polling."""
 
+import json
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import UnitOfTime
 from homeassistant.core import HomeAssistant
 
+from custom_components.eaton_ups import const
+from custom_components.eaton_ups.alarms import decode_alarms
 from custom_components.eaton_ups.api import SnmpApi
 from custom_components.eaton_ups.binary_sensor import SnmpAlarmActiveSensorEntity
 from custom_components.eaton_ups.const import (
+    ALARM_NAMES,
     SNMP_OID_ALARM_DESCR,
     SNMP_OID_ALARM_DESCR_XUPS,
     SNMP_OID_ALARMS_PRESENT,
     SNMP_OID_ALARMS_PRESENT_XUPS,
+    SNMP_OID_CONFIG_LOW_BATTERY_TIME,
 )
 from custom_components.eaton_ups.coordinator import SnmpCoordinator
 from custom_components.eaton_ups.sensor import (
     SnmpActiveAlarmsSensorEntity,
-    decode_alarms,
+    SnmpConfigLowBatteryTimeSensorEntity,
 )
 
 STD_ROW = SNMP_OID_ALARM_DESCR.replace("index", "")
 XUPS_ROW = SNMP_OID_ALARM_DESCR_XUPS.replace("index", "")
+STD_ALARM = "1.3.6.1.2.1.33.1.6.3."
+XUPS_ALARM = "1.3.6.1.4.1.534.1.7."
 
 
 def test_decode_known_and_unknown_alarms() -> None:
@@ -34,39 +43,74 @@ def test_decode_known_and_unknown_alarms() -> None:
         f"{XUPS_ROW}2": ".1.3.6.1.4.1.534.1.7.6",
         f"{XUPS_ROW}3": "1.3.6.1.4.1.534.1.7.999",
     }
-    assert decode_alarms(data) == [
-        "Low Battery",
-        "Return From Low Battery",
+    assert decode_alarms(data).alarms == (
+        "low_battery",
+        "return_from_low_battery",
         "1.3.6.1.4.1.534.1.7.999",
-        "On Inverter",
-    ]
+        "on_inverter",
+    )
 
 
-def test_decode_deduplicates_across_tables() -> None:
-    """An alarm reported by both tables is listed once."""
+@pytest.mark.parametrize(
+    ("standard", "eaton", "key"),
+    [
+        (2, 3, "on_battery"),
+        (5, 31, "temperature_bad"),
+        (7, 42, "output_bad"),
+        (13, 32, "charger_failed"),
+        (14, 13, "output_off"),
+        (16, 33, "fan_failure"),
+        (17, 34, "fuse_failure"),
+        (21, 43, "awaiting_power"),
+        (22, 27, "shutdown_pending"),
+    ],
+)
+def test_decode_deduplicates_across_tables(standard: int, eaton: int, key: str) -> None:
+    """Keep both raw OIDs but count equivalent conditions only once."""
+    std_oid, xups_oid = f"{STD_ALARM}{standard}", f"{XUPS_ALARM}{eaton}"
     data = {
         SNMP_OID_ALARMS_PRESENT: 1,
         SNMP_OID_ALARMS_PRESENT_XUPS: 1,
-        f"{STD_ROW}1": "1.3.6.1.2.1.33.1.6.3.2",
-        f"{XUPS_ROW}1": "1.3.6.1.4.1.534.1.7.3",
+        f"{STD_ROW}9": std_oid,
+        f"{XUPS_ROW}3": xups_oid,
     }
-    assert decode_alarms(data) == ["On Battery"]
+    summary = decode_alarms(data)
+    assert summary.complete
+    assert summary.alarms == (key,)
+    assert summary.oids == (std_oid, xups_oid)
 
 
-def test_decode_shutdown_pending_in_both_tables() -> None:
-    """Equivalent conditions in the two MIBs share one name and count once."""
-    data = {
-        SNMP_OID_ALARMS_PRESENT: 1,
-        SNMP_OID_ALARMS_PRESENT_XUPS: 1,
-        f"{STD_ROW}1": "1.3.6.1.2.1.33.1.6.3.22",
-        f"{XUPS_ROW}1": "1.3.6.1.4.1.534.1.7.27",
-    }
-    assert decode_alarms(data) == ["Shutdown Pending"]
+@pytest.mark.parametrize("number", [5, 6, 17, 21, 22, 24, 28, 59, 60, 61])
+def test_information_is_visible_without_an_alert(number: int) -> None:
+    """Normal operation and recovery events are not problems."""
+    oid = f"{XUPS_ALARM}{number}"
+    summary = decode_alarms({SNMP_OID_ALARMS_PRESENT_XUPS: 1, f"{XUPS_ROW}2": oid})
+    assert summary.alarms == (ALARM_NAMES[oid],)
+    assert not summary.faults
+
+
+@pytest.mark.parametrize(
+    ("suffix", "value"),
+    [
+        ("bad", "1.2.3"),
+        ("1.2", "1.2.3"),
+        ("0", "1.2.3"),
+        ("1", ""),
+        ("2", None),
+        ("3", "bad"),
+    ],
+)
+def test_malformed_row(suffix: str, value: str | None) -> None:
+    """A malformed row cannot confirm an alarm or clear a notification."""
+    summary = decode_alarms({SNMP_OID_ALARMS_PRESENT: 1, STD_ROW + suffix: value})
+    assert not summary.complete
+    assert not summary.faults
 
 
 def test_decode_no_alarms() -> None:
     """An empty table decodes to no alarms."""
-    assert decode_alarms({SNMP_OID_ALARMS_PRESENT: 0}) == []
+    summary = decode_alarms({SNMP_OID_ALARMS_PRESENT: 0})
+    assert summary.complete and not summary.alarms
 
 
 FAULT = "1.3.6.1.4.1.534.1.7.8"
@@ -80,8 +124,13 @@ INFO = "1.3.6.1.4.1.534.1.7.17"
         pytest.param({SNMP_OID_ALARMS_PRESENT_XUPS: 1}, None, id="no-rows"),
         pytest.param(
             {SNMP_OID_ALARMS_PRESENT_XUPS: 2, f"{XUPS_ROW}1": FAULT},
+            True,
+            id="partial-rows-with-confirmed-fault",
+        ),
+        pytest.param(
+            {SNMP_OID_ALARMS_PRESENT_XUPS: 2, f"{XUPS_ROW}1": INFO},
             None,
-            id="partial-rows",
+            id="partial-rows-without-confirmed-fault",
         ),
         pytest.param({SNMP_OID_ALARMS_PRESENT: 0}, False, id="none"),
         pytest.param(
@@ -145,8 +194,12 @@ async def test_alarm_sensors(coordinator: SnmpCoordinator) -> None:
     sensor = SnmpActiveAlarmsSensorEntity(coordinator)
     assert sensor.native_value == 2
     assert sensor.extra_state_attributes["alarms"] == [
-        "Return From Low Battery",
-        "On Inverter",
+        "return_from_low_battery",
+        "on_inverter",
+    ]
+    assert sensor.extra_state_attributes["alarm_oids"] == [
+        "1.3.6.1.4.1.534.1.7.6",
+        "1.3.6.1.4.1.534.1.7.17",
     ]
 
 
@@ -164,23 +217,61 @@ async def test_alarm_tables_read_only_when_present(
 
 
 @pytest.mark.parametrize(
-    ("data", "expected"),
+    ("data", "expected", "alarms"),
     [
-        pytest.param({}, None, id="no-counts"),
-        pytest.param({SNMP_OID_ALARMS_PRESENT: 0}, 0, id="empty-table"),
-        pytest.param({SNMP_OID_ALARMS_PRESENT_XUPS: 1}, None, id="no-rows"),
+        pytest.param({}, None, None, id="no-counts"),
+        pytest.param({SNMP_OID_ALARMS_PRESENT: 0}, 0, [], id="empty-table"),
+        pytest.param({SNMP_OID_ALARMS_PRESENT_XUPS: 1}, None, None, id="no-rows"),
         pytest.param(
             {SNMP_OID_ALARMS_PRESENT_XUPS: 2, f"{XUPS_ROW}1": FAULT},
             None,
+            ["internal_failure"],
             id="partial-rows",
         ),
     ],
 )
 async def test_active_alarms_unknown_states(
-    coordinator: SnmpCoordinator, data: dict[str, int | str], expected: int | None
+    coordinator: SnmpCoordinator,
+    data: dict[str, int | str],
+    expected: int | None,
+    alarms: list[str] | None,
 ) -> None:
     """Active Alarms is unknown without counts or with incomplete rows."""
     coordinator.data.update(data)
     sensor = SnmpActiveAlarmsSensorEntity(coordinator)
     assert sensor.native_value == expected
-    assert sensor.extra_state_attributes["alarms"] == ([] if expected == 0 else None)
+    assert sensor.extra_state_attributes["alarms"] == alarms
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"), [(None, None), (0, 0), (7, 7), (-1, None), ("bad", None)]
+)
+async def test_low_battery_time(
+    coordinator: SnmpCoordinator, value: int | str | None, expected: int | None
+) -> None:
+    """The configured warning threshold is a duration independent of battery runtime."""
+    coordinator.data.update(
+        {SNMP_OID_CONFIG_LOW_BATTERY_TIME: value, const.SNMP_OID_BATTERY_REMAINING: 600}
+    )
+    sensor = SnmpConfigLowBatteryTimeSensorEntity(coordinator)
+    assert sensor.native_value == expected
+    assert sensor.native_unit_of_measurement == UnitOfTime.MINUTES
+    assert sensor.state_class is None
+
+
+def test_alarm_mapping_and_translations() -> None:
+    """Cover both MIBs and the names of the diagnostic sensors in both languages."""
+    assert set(ALARM_NAMES) == {
+        *(f"{STD_ALARM}{n}" for n in range(1, 25)),
+        *(f"{XUPS_ALARM}{n}" for n in [*range(3, 18), *range(20, 45), *range(51, 63)]),
+    }
+    assert const.ALARMS_INFORMATIONAL <= set(ALARM_NAMES.values())
+    root = Path(const.__file__).parent
+    for filename in ("strings.json", "translations/en.json", "translations/de.json"):
+        entities = json.loads((root / filename).read_text(encoding="utf-8"))["entity"]
+        assert entities["sensor"]["low_battery_time"]["name"]
+        sensor = entities["sensor"]["active_alarms"]
+        assert sensor["name"] and sensor["state_attributes"]["alarm_oids"]["name"]
+        labels = sensor["state_attributes"]["alarms"]["state"]
+        assert set(labels) == set(ALARM_NAMES.values())
+        assert all(labels.values())

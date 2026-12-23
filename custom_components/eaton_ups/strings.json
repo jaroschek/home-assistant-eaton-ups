@@ -149,6 +149,77 @@
           "3": "Output Protected",
           "4": "Output Powered No Continuity"
         }
+      },
+      "active_alarms": {
+        "name": "Active alarms",
+        "state_attributes": {
+          "alarms": {
+            "name": "Alarms",
+            "state": {
+              "battery_bad": "Battery needs replacement",
+              "on_battery": "On battery",
+              "low_battery": "Low battery",
+              "depleted_battery": "Battery depleted",
+              "temperature_bad": "Temperature out of range",
+              "input_bad": "Input out of range",
+              "output_bad": "Output out of range",
+              "output_overload": "Output overload",
+              "on_bypass": "On bypass",
+              "bypass_bad": "Bypass fault",
+              "output_off_as_requested": "Output switched off as requested",
+              "ups_off_as_requested": "UPS switched off as requested",
+              "charger_failed": "Charger failed",
+              "output_off": "Output off",
+              "ups_system_off": "UPS system off",
+              "fan_failure": "Fan failure",
+              "fuse_failure": "Fuse failure",
+              "general_fault": "General fault",
+              "diagnostic_test_failed": "Diagnostic test failed",
+              "communications_lost": "Communication lost",
+              "awaiting_power": "Awaiting input power",
+              "shutdown_pending": "Shutdown pending",
+              "shutdown_imminent": "Shutdown imminent",
+              "test_in_progress": "Test in progress",
+              "utility_power_restored": "Utility power restored",
+              "return_from_low_battery": "Battery level recovered",
+              "internal_failure": "Internal failure",
+              "inverter_failure": "Inverter failure",
+              "building_alarm": "Building alarm",
+              "on_inverter": "On inverter",
+              "breaker_open": "Circuit breaker open",
+              "alarm_entry_added": "Alarm entry added",
+              "alarm_entry_removed": "Alarm entry removed",
+              "ambient_temperature_bad": "Ambient temperature out of range",
+              "loss_of_redundancy": "Redundancy lost",
+              "power_switch_bad": "Power switch failure",
+              "module_failure": "Module failure",
+              "on_alternate_power_source": "On alternate power source",
+              "alternate_power_not_available": "Alternate power source unavailable",
+              "notice_condition": "UPS notice",
+              "remote_temperature_bad": "Remote temperature out of range",
+              "remote_humidity_bad": "Remote humidity out of range",
+              "on_maintenance_bypass": "On maintenance bypass",
+              "output_not_protected": "Output not protected",
+              "charger_voltage": "Charger voltage fault",
+              "short_circuit": "Short circuit",
+              "emergency_switch_off": "Emergency shutdown",
+              "battery_not_present": "Battery not present",
+              "thermal_overload": "Thermal overload",
+              "input_wiring_fault": "Input wiring fault",
+              "battery_communication_lost": "Battery communication lost",
+              "on_buck": "Voltage reduction active",
+              "on_boost": "Voltage boost active",
+              "on_high_efficiency": "High efficiency mode",
+              "degraded_mode": "Degraded operation"
+            }
+          },
+          "alarm_oids": {
+            "name": "Alarm OIDs"
+          }
+        }
+      },
+      "low_battery_time": {
+        "name": "Low battery time"
       }
     }
   }
