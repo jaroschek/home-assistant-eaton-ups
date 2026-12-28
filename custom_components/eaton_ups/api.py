@@ -237,6 +237,61 @@ class SnmpApi:
         """Get the requested number of rows from SNMP table columns."""
         return [row async for row in self.iter_bulk(oids, count, start_from)]
 
+    async def _bulk_request(
+        self,
+        target: hlapi.UdpTransportTarget | hlapi.Udp6TransportTarget,
+        remaining: int,
+        var_binds: Iterable[hlapi.ObjectType | tuple[ObjectName, Asn1Type]],
+    ) -> tuple:
+        """Request up to four rows, keeping the agent's status and raw OIDs."""
+        return await hlapi.bulk_cmd(
+            self._snmp_engine,
+            self._credentials,
+            target,
+            hlapi.ContextData(),
+            0,
+            min(4, remaining),
+            *var_binds,
+            lookupMib=False,
+        )
+
+    async def iter_column(
+        self, prefix: str, count: int, *, timeout: float | None = None
+    ) -> AsyncIterator[tuple[str, int | float | str]]:
+        """Read a sparse column, returning early only at a confirmed boundary."""
+        root = ObjectName(prefix.rstrip("."))
+        cursor = root
+        target = self._request_target(timeout)
+        remaining = count
+        while remaining > 0:
+            error, status, index, bindings = await self._bulk_request(
+                target, remaining, self.construct_object_types([str(cursor)])
+            )
+            # Unlike optional phase columns, a missing alarm column must not
+            # turn an incomplete read into a successful end of the walk.
+            if error or status:
+                raise RuntimeError(f"Got SNMP error: {error} {status} {index}")
+            if not bindings:
+                raise RuntimeError("Empty SNMP column response")
+            for oid, raw_value in bindings:
+                if isinstance(raw_value, EndOfMibView):
+                    return
+                if (
+                    isinstance(raw_value, (NoSuchInstance, NoSuchObject))
+                    or oid <= cursor
+                ):
+                    raise RuntimeError(f"Invalid SNMP column response at {oid}")
+                if not root.isPrefixOf(oid):
+                    return
+                value = self.cast(raw_value)
+                if value is None:
+                    raise RuntimeError(f"Missing SNMP column value at {oid}")
+                yield str(oid), value
+                remaining -= 1
+                if not remaining:
+                    return
+                cursor = oid
+
     async def iter_bulk(
         self,
         oids: Iterable[str],
@@ -265,16 +320,7 @@ class SnmpApi:
                 error_status,
                 error_index,
                 var_bind_table,
-            ) = await hlapi.bulk_cmd(
-                self._snmp_engine,
-                self._credentials,
-                target,
-                hlapi.ContextData(),
-                0,
-                min(4, remaining),
-                *var_binds,
-                lookupMib=False,
-            )
+            ) = await self._bulk_request(target, remaining, var_binds)
 
             if (
                 not error_indication

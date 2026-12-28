@@ -10,7 +10,7 @@ from homeassistant.const import UnitOfTime
 from homeassistant.core import HomeAssistant
 from pysnmp.error import PySnmpError
 from pysnmp.proto.rfc1902 import Gauge32, Integer, ObjectIdentifier, ObjectName
-from pysnmp.proto.rfc1905 import NoSuchObject
+from pysnmp.proto.rfc1905 import EndOfMibView, NoSuchInstance, NoSuchObject
 
 from custom_components.eaton_ups import api as api_module
 from custom_components.eaton_ups import binary_sensor, const
@@ -121,6 +121,8 @@ def test_decode_no_alarms() -> None:
 
 FAULT = "1.3.6.1.4.1.534.1.7.8"
 INFO = "1.3.6.1.4.1.534.1.7.17"
+RECOVERY = "1.3.6.1.4.1.534.1.7.6"
+NEXT_COLUMN = (ObjectName("1.3.6.1.4.1.534.1.7.2.1.3.34"), Integer(0))
 
 
 @pytest.mark.parametrize(
@@ -209,6 +211,187 @@ async def test_alarm_sensors(coordinator: SnmpCoordinator) -> None:
     ]
 
 
+@pytest.mark.parametrize("version", ["1", "3"])
+async def test_stale_xups_count_clears_after_confirmed_end(
+    hass: HomeAssistant, entry: ConfigEntry, version: str
+) -> None:
+    """A 9PX can report two alarms after only recovery row 34 remains (#88)."""
+    api = SnmpApi(MagicMock())
+    api._version = version
+    api._credentials = api._target = MagicMock()
+    coord = SnmpCoordinator(hass, entry, api)
+    coord.device_identifier = "ups"
+    recovery = (ObjectName(XUPS_ROW + "34"), ObjectIdentifier(RECOVERY))
+    fault = (ObjectName(XUPS_ROW + "37"), ObjectIdentifier(FAULT))
+    end = (recovery[0], EndOfMibView())
+    counts = {SNMP_OID_ALARMS_PRESENT_XUPS: 2}
+    if version == "1":
+        pages = [[recovery], [fault], [recovery], [NEXT_COLUMN]]
+    else:
+        pages = [[recovery, fault], [recovery, end]]
+    with (
+        patch.object(api, "get", side_effect=[{}, counts.copy(), {}, counts.copy()]),
+        patch.object(
+            api_module.hlapi,
+            "bulk_cmd",
+            AsyncMock(side_effect=[(None, 0, 0, page) for page in pages]),
+        ) as bulk,
+        patch.object(binary_sensor.persistent_notification, "create") as create,
+        patch.object(binary_sensor.persistent_notification, "dismiss") as dismiss,
+        patch("homeassistant.helpers.entity.Entity.async_write_ha_state"),
+    ):
+        await coord.async_refresh()
+        active = SnmpAlarmActiveSensorEntity(coord)
+        total = SnmpActiveAlarmsSensorEntity(coord)
+        assert active.is_on and total.native_value == 2
+        create.assert_called_once()
+        dismiss.assert_not_called()
+
+        await coord.async_refresh()
+        active._handle_coordinator_update()
+        total._handle_coordinator_update()
+        assert coord.last_update_success
+        assert coord.data[SNMP_OID_ALARMS_PRESENT_XUPS] == 2
+        assert str(NEXT_COLUMN[0]) not in coord.data
+        assert total.native_value == 1
+        assert total.extra_state_attributes["alarms"] == ["return_from_low_battery"]
+        assert total.extra_state_attributes["alarm_oids"] == [RECOVERY]
+        assert active.is_on is False
+        dismiss.assert_called_once_with(hass, active.unique_id)
+        assert bulk.await_count == len(pages)
+
+
+@pytest.mark.parametrize(
+    "last_page",
+    [
+        pytest.param(("Timeout", 0, 0, []), id="transport"),
+        pytest.param(TimeoutError(), id="timeout"),
+        pytest.param(PySnmpError("failed"), id="snmp-exception"),
+        pytest.param((None, 2, 1, []), id="v1-no-such-name"),
+        pytest.param((None, 6, 1, []), id="no-access"),
+        pytest.param((None, 0, 0, []), id="empty-response"),
+        *[
+            pytest.param(
+                (None, 0, 0, [(ObjectName(oid), value), NEXT_COLUMN]), id=reason
+            )
+            for oid, value, reason in [
+                (XUPS_ROW + "35", NoSuchObject(), "no-such-object"),
+                (XUPS_ROW + "35", NoSuchInstance(), "no-such-instance"),
+                (XUPS_ROW + "34", ObjectIdentifier(INFO), "repeated-index"),
+                (XUPS_ROW + "3", ObjectIdentifier(INFO), "decreasing-index"),
+                (STD_ROW + "1", ObjectIdentifier(INFO), "earlier-column"),
+                (XUPS_ROW + "35.1", ObjectIdentifier(INFO), "invalid-index"),
+                (XUPS_ROW + "35", Integer(1), "invalid-alarm"),
+            ]
+        ],
+    ],
+)
+async def test_incomplete_walk_cannot_clear_notification(
+    hass: HomeAssistant, entry: ConfigEntry, last_page: tuple | Exception
+) -> None:
+    """Keep earlier faults until a later refresh proves that the column ended."""
+    api = SnmpApi(MagicMock())
+    api._version = "1"
+    api._credentials = api._target = MagicMock()
+    coord = SnmpCoordinator(hass, entry, api)
+    coord.device_identifier = "ups"
+    coord.async_set_updated_data(
+        {SNMP_OID_ALARMS_PRESENT_XUPS: 1, XUPS_ROW + "37": FAULT}
+    )
+    recovery = (ObjectName(XUPS_ROW + "34"), ObjectIdentifier(RECOVERY))
+    with (
+        patch.object(api, "get", side_effect=[{}, {SNMP_OID_ALARMS_PRESENT_XUPS: 3}]),
+        patch.object(
+            api_module.hlapi,
+            "bulk_cmd",
+            AsyncMock(side_effect=[(None, 0, 0, [recovery]), last_page]),
+        ),
+        patch.object(binary_sensor.persistent_notification, "create") as create,
+        patch.object(binary_sensor.persistent_notification, "dismiss") as dismiss,
+        patch("homeassistant.helpers.entity.Entity.async_write_ha_state"),
+    ):
+        active = SnmpAlarmActiveSensorEntity(coord)
+        assert active.is_on is True
+        await coord.async_refresh()
+        active._handle_coordinator_update()
+        assert coord.last_update_success
+        assert active.is_on is None
+        assert SnmpActiveAlarmsSensorEntity(coord).native_value is None
+        assert coord.data[XUPS_ROW + "34"] == RECOVERY
+        create.assert_called_once()
+        dismiss.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "end", [NEXT_COLUMN, (ObjectName(XUPS_ROW[:-1]), EndOfMibView())]
+)
+async def test_positive_count_with_no_visible_rows(
+    hass: HomeAssistant, entry: ConfigEntry, end: tuple
+) -> None:
+    """Skipping a whole column can indicate a restricted view or missing support."""
+    api = SnmpApi(MagicMock())
+    api._version = "3"
+    api._credentials = api._target = MagicMock()
+    coord = SnmpCoordinator(hass, entry, api)
+    with (
+        patch.object(api, "get", side_effect=[{}, {SNMP_OID_ALARMS_PRESENT_XUPS: 1}]),
+        patch.object(
+            api_module.hlapi, "bulk_cmd", AsyncMock(return_value=(None, 0, 0, [end]))
+        ),
+    ):
+        await coord.async_refresh()
+    assert coord.last_update_success
+    assert not decode_alarms(coord.data).complete
+
+
+async def test_alarm_table_ends_are_independent_per_poll(
+    hass: HomeAssistant, entry: ConfigEntry
+) -> None:
+    """A complete column must never compensate for an interrupted sibling walk."""
+    api = SnmpApi(MagicMock())
+    api._version = "3"
+    api._credentials = api._target = MagicMock()
+    coord = SnmpCoordinator(hass, entry, api)
+    coord.device_identifier = "ups"
+    counts = {SNMP_OID_ALARMS_PRESENT: 2, SNMP_OID_ALARMS_PRESENT_XUPS: 2}
+    std = ObjectName(STD_ROW + "9")
+    xups = ObjectName(XUPS_ROW + "34")
+    standard = (
+        None,
+        0,
+        0,
+        [(std, ObjectIdentifier(STD_ALARM + "2")), (std, EndOfMibView())],
+    )
+    eaton = (None, 0, 0, [(xups, ObjectIdentifier(XUPS_ALARM + "3")), NEXT_COLUMN])
+    recovery = (None, 0, 0, [(xups, ObjectIdentifier(RECOVERY))])
+    with (
+        patch.object(api, "get", side_effect=[{}, counts.copy(), {}, counts.copy()]),
+        patch.object(
+            api_module.hlapi,
+            "bulk_cmd",
+            AsyncMock(
+                side_effect=[standard, eaton, standard, recovery, ("Timeout", 0, 0, [])]
+            ),
+        ),
+        patch.object(binary_sensor.persistent_notification, "create") as create,
+    ):
+        await coord.async_refresh()
+        previous = coord.data
+        summary = decode_alarms(previous)
+        assert summary.complete
+        assert summary.alarms == ("on_battery",)
+        assert len(summary.oids) == 2
+        assert SnmpActiveAlarmsSensorEntity(coord).native_value == 1
+        assert SnmpAlarmActiveSensorEntity(coord).is_on is True
+        create.assert_called_once()
+
+        await coord.async_refresh()
+        assert coord.last_update_success
+        assert SnmpActiveAlarmsSensorEntity(coord).native_value is None
+        assert decode_alarms(coord.data).faults == {"on_battery"}
+        assert decode_alarms(previous) == summary
+
+
 async def test_alarm_tables_read_only_when_present(
     hass: HomeAssistant, entry: ConfigEntry
 ) -> None:
@@ -218,12 +401,12 @@ async def test_alarm_tables_read_only_when_present(
         {},
         {SNMP_OID_ALARMS_PRESENT: 0, SNMP_OID_ALARMS_PRESENT_XUPS: 1},
     ]
-    api.iter_bulk.return_value.__aiter__.return_value = [
-        {f"{XUPS_ROW}5": "1.3.6.1.4.1.534.1.7.3"}
+    api.iter_column.return_value.__aiter__.return_value = [
+        (f"{XUPS_ROW}5", "1.3.6.1.4.1.534.1.7.3")
     ]
     coordinator = SnmpCoordinator(hass, entry, api)
     await coordinator.async_refresh()
-    api.iter_bulk.assert_called_once_with([XUPS_ROW], 1, timeout=5)
+    api.iter_column.assert_called_once_with(XUPS_ROW, 1, timeout=5)
     assert coordinator.data[f"{XUPS_ROW}5"] == "1.3.6.1.4.1.534.1.7.3"
 
 
@@ -282,7 +465,7 @@ async def test_invalid_alarm_count(
     ]
     coordinator = SnmpCoordinator(hass, entry, api)
     await coordinator.async_refresh()
-    api.iter_bulk.assert_not_called()
+    api.iter_column.assert_not_called()
     assert coordinator.last_update_success
     assert not decode_alarms(coordinator.data).complete
 
@@ -305,8 +488,8 @@ async def test_alarm_failure_isolated(
         },
     ]
     standard = MagicMock()
-    standard.__aiter__.return_value = [{STD_ROW + "25": STD_ALARM + "3"}]
-    api.iter_bulk.side_effect = [standard, exc("Timeout")]
+    standard.__aiter__.return_value = [(STD_ROW + "25", STD_ALARM + "3")]
+    api.iter_column.side_effect = [standard, exc("Timeout")]
     coord = SnmpCoordinator(hass, entry, api)
     coord.device_identifier = "ups"
     await coord.async_refresh()
