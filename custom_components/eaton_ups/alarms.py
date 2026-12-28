@@ -9,6 +9,8 @@ from .const import ALARM_NAMES, ALARM_TABLES, ALARMS_INFORMATIONAL
 
 # Bound the work for an invalid Gauge32 while allowing vendor-specific alarms.
 MAX_ALARM_ROWS = 128
+# Per-refresh evidence for counters that still include a removed row.
+ALARM_TABLE_ENDS = "_alarm_table_ends"
 _ROW_INDEX = re.compile(r"[1-9][0-9]{0,9}")
 _ALARM_OID = re.compile(r"[012](?:\.[0-9]+)+")
 
@@ -51,7 +53,11 @@ def decode_alarms(data: dict) -> AlarmSummary:
                 complete = False
                 continue
             rows[int(index)] = alarm
-        if len(rows) != count:
+        # A stale positive counter can outlive a row. A short snapshot alone
+        # cannot distinguish this case from a failed or inaccessible table.
+        if len(rows) != count and not (
+            0 < len(rows) < count and prefix in data.get(ALARM_TABLE_ENDS, ())
+        ):
             complete = False
         for index in sorted(rows):
             oids[rows[index]] = None

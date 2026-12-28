@@ -86,6 +86,12 @@ in normal operation. **Active alarms** then reads `2` and **Alarm active** is
 The notification updates when the problems change and clears after a complete
 read confirms that no faults remain.
 
+Some network cards keep counting an alarm after its row disappears. If the
+integration reads at least one valid row and reaches the end of the alarm
+column without an error, it uses the entries it found. For example, if the
+card reports two alarms but only lists `return_from_low_battery`, **Active
+alarms** reads `1` and **Alarm active** is `off`.
+
 Use the `alarms` attribute of **Active alarms** to match a specific condition.
 The keys are independent of your display language. The `alarm_oids` attribute
 contains the original SNMP identifiers, including both OIDs for a shared
@@ -98,8 +104,9 @@ the one from your installation.
 {{ 'fan_failure' in (state_attr('sensor.ups_active_alarms', 'alarms') or []) }}
 ```
 
-If a previously available table disappears or returns incomplete data, the
-count becomes `unknown`. The attributes can still show confirmed rows.
+If a previously available table disappears, a positive count has no visible
+rows, or a read fails before the table ends, the count becomes `unknown`.
+The attributes can still show confirmed rows.
 **Alarm active** stays `on` for a confirmed fault and otherwise becomes
 `unknown` until a complete reading is available. If neither table is supported,
 both alarm entities remain `unknown`. A missing low-battery threshold affects

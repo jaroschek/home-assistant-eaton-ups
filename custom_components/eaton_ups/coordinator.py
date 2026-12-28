@@ -11,7 +11,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from pysnmp.error import PySnmpError
 
-from .alarms import MAX_ALARM_ROWS
+from .alarms import ALARM_TABLE_ENDS, MAX_ALARM_ROWS
 from .api import SnmpApi
 from .const import (
     ALARM_TABLES,
@@ -186,14 +186,19 @@ class SnmpCoordinator(DataUpdateCoordinator):
             await asyncio.gather(*tables)
 
     async def _read_alarm_table(self, data: dict, prefix: str, count: int) -> None:
-        """Keep the other MIB's rows if this table times out or is inaccessible."""
+        """Publish confirmed rows immediately and record clean early ends separately."""
+        received = 0
         try:
-            async for row in self._api.iter_bulk(
-                [prefix], count, timeout=_DIAGNOSTIC_TIMEOUT
+            async for oid, value in self._api.iter_column(
+                prefix, count, timeout=_DIAGNOSTIC_TIMEOUT
             ):
-                data.update(row)
+                data[oid] = value
+                received += 1
         except (RuntimeError, PySnmpError, TimeoutError) as err:
             _LOGGER.debug("Could not read UPS alarm table %s: %s", prefix, err)
+        else:
+            if 0 < received < count:
+                data.setdefault(ALARM_TABLE_ENDS, set()).add(prefix)
 
     async def _async_update_data(self) -> dict:
         """Fetch the latest data from the source."""
