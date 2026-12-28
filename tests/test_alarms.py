@@ -353,9 +353,12 @@ async def test_late_timeout_preserves_confirmed_rows(
     ):
         await coord.async_refresh()
         assert coord.last_update_success
+        assert coord.data[XUPS_ROW + "31"] == FAULT
         assert SnmpAlarmActiveSensorEntity(coord).is_on is True
         create.assert_called_once()
         assert SnmpActiveAlarmsSensorEntity(coord).native_value is None
+        assert all(call.kwargs["lookupMib"] is False for call in get.await_args_list)
+        assert all(call.kwargs["lookupMib"] is False for call in bulk.await_args_list)
         assert get.await_args_list[0].args[2] is api._target
         assert get.await_args_list[1].args[2].retries == 0
         assert bulk.await_args.args[2].retries == 0
