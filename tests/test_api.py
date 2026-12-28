@@ -146,6 +146,7 @@ async def test_bulk_fixed_width(
             {f"{oid}.{index}": index for oid in COLUMNS} for index in range(1, 7)
         ]
         calls = bulk_cmd.await_args_list
+        assert all(call.kwargs["lookupMib"] is False for call in calls)
         assert [len(call.args) - 6 for call in calls] == [2] * len(responses)
         assert [call.args[4] for call in calls] == [0] * len(responses)
         assert [call.args[5] for call in calls] == [

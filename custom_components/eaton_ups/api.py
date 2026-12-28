@@ -13,6 +13,7 @@ from homeassistant.exceptions import ConfigEntryError
 from pyasn1.type.base import Asn1Type
 from pysnmp.error import PySnmpError
 from pysnmp.hlapi.v3arch.asyncio import SnmpEngine
+from pysnmp.proto.rfc1902 import ObjectName
 from pysnmp.proto.rfc1905 import EndOfMibView, NoSuchInstance, NoSuchObject
 
 from .const import (
@@ -156,6 +157,7 @@ class SnmpApi:
                 target,
                 hlapi.ContextData(),
                 *self.construct_object_types(remaining),
+                lookupMib=False,
             )
             if status and not error and self._version == SnmpVersion.V1:
                 if status == 1 and len(remaining) > 1:
@@ -196,6 +198,7 @@ class SnmpApi:
             target,
             hlapi.ContextData(),
             *self.construct_object_types(cursors),
+            lookupMib=False,
         )
         if error:
             raise RuntimeError(f"Got SNMP error: {error} {status} {index}")
@@ -214,9 +217,9 @@ class SnmpApi:
         return self._decode_bindings(matches) if matches else None
 
     def _decode_bindings(
-        self, bindings: Iterable[hlapi.ObjectType]
+        self, bindings: Iterable[tuple[ObjectName, Asn1Type]]
     ) -> dict[str, int | float | str]:
-        """Preserve text identifiers and ignore missing values."""
+        """Decode raw numeric OID/value pairs without resolving MIB labels."""
         data = {}
         for oid, raw_value in bindings:
             key = str(oid)
@@ -270,6 +273,7 @@ class SnmpApi:
                 0,
                 min(4, remaining),
                 *var_binds,
+                lookupMib=False,
             )
 
             if (

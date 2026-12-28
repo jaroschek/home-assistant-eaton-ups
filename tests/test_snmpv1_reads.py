@@ -59,7 +59,11 @@ async def test_exact_oids_and_recovery(api: SnmpApi) -> None:
         assert await api.get(BATCH) == {A: 1, B: 2, C: 5}
         assert await api.get(BATCH) == {B: 0}
         get.assert_awaited_once()
+        assert get.await_args.kwargs["lookupMib"] is False
         assert next_cmd.await_count == 3
+        assert all(
+            call.kwargs["lookupMib"] is False for call in next_cmd.await_args_list
+        )
 
 
 async def test_cursors_and_text(api: SnmpApi) -> None:
