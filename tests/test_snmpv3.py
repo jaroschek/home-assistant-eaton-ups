@@ -21,6 +21,7 @@ V3 = {
     "priv_protocol": "aes",
     "priv_key": "test privacy",
 }
+MD5_DES = {**V3, "auth_protocol": "md5", "priv_protocol": "des"}
 
 
 @pytest.mark.parametrize(
@@ -29,8 +30,15 @@ V3 = {
         ("no auth", "", "no priv", "", "noAuthNoPriv"),
         ("no auth", "old secret", "no priv", "old secret", "noAuthNoPriv"),
         ("md5", "test passphrase", "no priv", "old secret", "authNoPriv"),
+        ("md5", "test passphrase", "des", "test privacy", "authPriv"),
+        ("sha", "test passphrase", "des", "test privacy", "authPriv"),
         ("sha", "test passphrase", "aes", "test privacy", "authPriv"),
+        ("sha", "test passphrase", "aes192", "test privacy", "authPriv"),
+        ("sha", "test passphrase", "aes256", "test privacy", "authPriv"),
         ("md5", "", "no priv", "", None),
+        ("md5", "", "des", "test privacy", None),
+        ("md5", "test passphrase", "des", " ", None),
+        ("no auth", "", "des", "test privacy", None),
         ("sha", "test passphrase", "aes", "", None),
         ("no auth", "", "aes", "test privacy", None),
     ],
@@ -68,6 +76,16 @@ async def test_v3_security_level(
             return
         await api.setup(entry)
     assert api._credentials.security_level == level
+    assert (
+        api._credentials.privacy_protocol
+        == {
+            "no priv": api_module.hlapi.USM_PRIV_NONE,
+            "aes": api_module.hlapi.USM_PRIV_CFB128_AES,
+            "aes192": api_module.hlapi.USM_PRIV_CFB192_AES,
+            "aes256": api_module.hlapi.USM_PRIV_CFB256_AES,
+            "des": api_module.hlapi.USM_PRIV_CBC56_DES,
+        }[privacy]
+    )
     if auth == "md5":
         assert (
             api._credentials.authentication_protocol
@@ -81,7 +99,7 @@ async def test_v3_security_level(
         ("username", "", "username_required"),
         ("username", " ", "username_required"),
         ("auth_protocol", "unknown", "invalid_protocol"),
-        ("priv_protocol", "des", "invalid_protocol"),
+        ("priv_protocol", "unknown", "invalid_protocol"),
     ],
 )
 async def test_invalid_saved_profile(
@@ -111,6 +129,13 @@ async def test_invalid_saved_profile(
         ({**V3, "auth_key": ""}, "auth_key", "auth_key_required"),
         ({**V3, "priv_key": " "}, "priv_key", "priv_key_required"),
         ({**V3, "auth_protocol": "no auth"}, "auth_protocol", "privacy_requires_auth"),
+        ({**MD5_DES, "auth_key": ""}, "auth_key", "auth_key_required"),
+        ({**MD5_DES, "priv_key": " "}, "priv_key", "priv_key_required"),
+        (
+            {**MD5_DES, "auth_protocol": "no auth"},
+            "auth_protocol",
+            "privacy_requires_auth",
+        ),
     ],
 )
 async def test_v3_validation(

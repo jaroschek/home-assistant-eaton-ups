@@ -113,6 +113,36 @@ async def test_unchanged_options_do_not_reload(
     assert entry.options == ({"other": 1} if legacy_options else {})
 
 
+async def test_md5_des_setup_and_options(
+    hass: HomeAssistant, entry: ConfigEntry
+) -> None:
+    """Preserve DES on an unchanged form and clear the key when privacy is disabled."""
+    host = {"host": "192.0.2.1", "port": 161, "version": "3"}
+    profile = {**V3, "auth_protocol": "md5", "priv_protocol": "des"}
+    setup = ConfigFlow()
+    setup.hass = hass
+    result = await setup.async_step_user({"name": "Eaton", **host})
+    result = await setup.async_step_v3(result["data_schema"](profile))
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert result["data"] == host | profile | {"name": "Eaton", "update_interval": 60}
+    hass.config_entries.async_update_entry(entry, data=result["data"])
+
+    with patch.object(hass.config_entries, "async_schedule_reload") as reload_entry:
+        await save_options(hass, entry, host, {})
+        reload_entry.assert_not_called()
+        assert entry.data.items() >= profile.items()
+        await save_options(hass, entry, host, {"priv_protocol": "no priv"})
+        reload_entry.assert_called_once_with(entry.entry_id)
+        assert "priv_key" not in entry.data
+        assert entry.data["auth_key"] == profile["auth_key"]
+        await save_options(
+            hass, entry, host, {"priv_protocol": "des", "priv_key": profile["priv_key"]}
+        )
+        assert reload_entry.call_count == 2
+        assert entry.data.items() >= profile.items()
+        assert not entry.options
+
+
 async def test_options_remove_inactive_credentials(
     hass: HomeAssistant, entry: ConfigEntry
 ) -> None:

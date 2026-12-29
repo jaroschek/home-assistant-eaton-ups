@@ -56,6 +56,7 @@ class PrivProtocol(StrEnum):
     AES = "aes"
     AES_192 = "aes192"
     AES_256 = "aes256"
+    DES = "des"
 
 
 SNMP_API_CLIENT = "snmp_api_client"

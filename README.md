@@ -128,6 +128,14 @@ The easiest way to install this component is by clicking the badge below, which 
 
 You can also add the integration manually by copying `custom_components/eaton_ups` into `<HASS config directory>/custom_components`
 
+## SNMPv3 on older network cards
+
+Use AES when your card supports it. For older cards that require DES, select
+`des` under **Privacy protocol** during setup or in the integration options.
+Select the **Authentication protocol** configured on the card (for example,
+`md5`) and enter both the authentication key and the privacy key. The integration
+keeps your selected protocols and never switches to DES automatically.
+
 ## Polling interval
 
 Set **Update interval** when adding a UPS or editing its options. Enter whole seconds
