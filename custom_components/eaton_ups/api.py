@@ -50,6 +50,7 @@ PRIV_MAP = {
     PrivProtocol.AES: hlapi.USM_PRIV_CFB128_AES,
     PrivProtocol.AES_192: hlapi.USM_PRIV_CFB192_AES,
     PrivProtocol.AES_256: hlapi.USM_PRIV_CFB256_AES,
+    PrivProtocol.DES: hlapi.USM_PRIV_CBC56_DES,
 }
 
 SNMP_EXCEPTION_TYPES = (NoSuchObject, NoSuchInstance, EndOfMibView)

@@ -1,4 +1,22 @@
 {
+  "config": {
+    "step": {
+      "v3": {
+        "data_description": {
+          "priv_protocol": "Verwende AES, wenn deine Netzwerkkarte es unterstützt. Wähle DES nur für ältere Karten, die es benötigen."
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "v3": {
+        "data_description": {
+          "priv_protocol": "Verwende AES, wenn deine Netzwerkkarte es unterstützt. Wähle DES nur für ältere Karten, die es benötigen."
+        }
+      }
+    }
+  },
   "entity": {
     "sensor": {
       "abm_status": {

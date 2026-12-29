@@ -40,6 +40,9 @@
           "auth_protocol": "Authentication protocol",
           "priv_key": "Privacy key",
           "priv_protocol": "Privacy protocol"
+        },
+        "data_description": {
+          "priv_protocol": "Use AES when available. Choose DES only for older network cards that require it."
         }
       }
     }
@@ -71,6 +74,9 @@
           "auth_protocol": "Authentication protocol",
           "priv_key": "Privacy key",
           "priv_protocol": "Privacy protocol"
+        },
+        "data_description": {
+          "priv_protocol": "Use AES when available. Choose DES only for older network cards that require it."
         }
       }
     },
