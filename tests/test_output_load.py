@@ -85,6 +85,8 @@ async def test_legacy_load_recovery(hass: HomeAssistant, entry: ConfigEntry) -> 
         if fallback is not None:
             responses.append(fallback)
         responses.append({SNMP_OID_ALARMS_PRESENT_XUPS: 0})
+        if sensor is None:
+            responses.append({})  # Environmental discovery
         api.get.side_effect = responses
         api.get_bulk.return_value = [direct]
         await coord.async_refresh()

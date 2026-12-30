@@ -23,7 +23,8 @@ from .const import (
     SNMP_OID_BATTERY_NOT_PRESENT,
 )
 from .coordinator import SnmpCoordinator
-from .entity import SnmpEntity
+from .entity import SnmpEntity, async_discover_environment
+from .environment import EnvironmentalReading
 
 PARALLEL_UPDATES = 0
 
@@ -43,6 +44,32 @@ async def async_setup_entry(
     ]
 
     async_add_entities(entities)
+    async_discover_environment(
+        entry, async_add_entities, SnmpEnvironmentInputEntity, binary=True
+    )
+
+
+class SnmpEnvironmentInputEntity(SnmpEntity, BinarySensorEntity):
+    """Represent a dry contact or a digital input without raising UPS alerts."""
+
+    _attr_has_entity_name = True
+
+    def __init__(
+        self, coordinator: SnmpCoordinator, oid: str, reading: EnvironmentalReading
+    ) -> None:
+        """Set up a contact using the probe and input indices."""
+        self._value_oid = oid
+        self._attr_translation_key = reading.key
+        self._attr_translation_placeholders = {"index": reading.index}
+        if reading.key == "emp_contact":
+            self._attr_device_class = BinarySensorDeviceClass.OPENING
+        super().__init__(coordinator)
+
+    @property
+    def is_on(self) -> bool | None:
+        """Report open for legacy contacts and active for polarity-aware inputs."""
+        value = self.get_environment_value()
+        return value if isinstance(value, bool) else None
 
 
 class SnmpBinarySensorEntity(SnmpEntity, BinarySensorEntity):

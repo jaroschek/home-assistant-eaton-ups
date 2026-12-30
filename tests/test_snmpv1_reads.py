@@ -91,6 +91,34 @@ async def test_cursors_and_text(api: SnmpApi) -> None:
         ]
 
 
+async def test_optional_scalar_discovery(api: SnmpApi) -> None:
+    """Ignore adjacent OIDs and drop only cursors past the end of the MIB."""
+    humidity = "1.3.6.1.4.1.534.1.6.4.0"
+    remote = "1.3.6.1.4.1.534.1.6.5.0"
+    count = "1.3.6.1.4.1.534.6.8.1.1.1.0"
+    with (
+        patch.object(api_module.hlapi, "get_cmd", AsyncMock()) as get,
+        patch.object(
+            api_module.hlapi,
+            "next_cmd",
+            AsyncMock(
+                side_effect=[
+                    (None, 2, 3, []),
+                    reply((remote, 99), (remote, 0)),
+                    reply((B, 1), (B, 2)),
+                ]
+            ),
+        ) as probe,
+    ):
+        assert await api.get([humidity, remote, count], discover=True, timeout=2) == {
+            remote: 0
+        }
+        assert await api.get([humidity, remote], discover=True, timeout=2) == {}
+        assert [len(call.args) - 4 for call in probe.await_args_list] == [3, 2, 2]
+        assert all(call.args[2].retries == 0 for call in probe.await_args_list)
+        get.assert_not_awaited()
+
+
 @pytest.mark.parametrize(
     "unsupported", [MISSING, TOO_BIG, reply((A, 9)), reply((B, 1), (C, 5), (B, 7))]
 )

@@ -120,6 +120,31 @@ the temperature near the UPS or its network card in whole degrees Celsius.
 If the reading disappears or falls outside the XUPS-MIB range of −100 to
 200 °C, the sensor shows `unknown` until a valid reading returns.
 
+## Environmental monitoring probes
+
+The integration automatically discovers ambient humidity and external
+Environmental Monitoring Probes (EMP) on the UPS network card. Each reading
+appears on the UPS device once the card reports a valid value. The existing
+**Ambient temperature** entity keeps its name and ID.
+
+| Source | Available readings |
+|---|---|
+| XUPS-MIB | Ambient temperature and relative humidity near the UPS or network card |
+| EATON-EMP-MIB | External temperature, relative humidity and up to two dry contacts (open or closed) |
+| EATON-SENSOR-MIB | Temperature, relative humidity and digital inputs (active or inactive) for up to three sensor devices, each with up to two channels of each kind |
+
+For example, **EMP 2.1 temperature** is the first temperature channel on
+sensor device 2. The integration uses the card's sensor and channel indices
+to identify readings. When the card reports indexed probes, these take
+precedence over the legacy EMP readings. Digital inputs follow the polarity
+configured on the card.
+
+The integration checks for new probes every five minutes and after a reload.
+Known channels update at the UPS polling interval. Disabled or disconnected
+channels show `unknown`. Indexed temperatures require a valid unit from the
+card. Home Assistant displays the readings in your preferred temperature unit.
+The integration only reads the probes and never changes their settings.
+
 ## Install
 ### HACS
 The easiest way to install this component is by clicking the badge below, which adds this repo as a custom repo in your HASS instance.

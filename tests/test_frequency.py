@@ -109,6 +109,7 @@ async def test_partial_views(
                 row.append((ObjectName(key), NoSuchObject()))
         replies.append((None, 0, 0, row))
         replies.append((None, 0, 0, []))  # Optional alarm scalars
+        replies.append((None, 0, 0, []))  # Environmental discovery
         with (
             patch.object(api_module.hlapi, "get_cmd", AsyncMock(side_effect=replies)),
             # Exercise the original v1 retry path on an agent with no successor.

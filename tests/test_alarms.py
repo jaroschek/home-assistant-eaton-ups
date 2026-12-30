@@ -230,7 +230,9 @@ async def test_stale_xups_count_clears_after_confirmed_end(
     else:
         pages = [[recovery, fault], [recovery, end]]
     with (
-        patch.object(api, "get", side_effect=[{}, counts.copy(), {}, counts.copy()]),
+        patch.object(
+            api, "get", side_effect=[{}, counts.copy(), {}, {}, counts.copy()]
+        ),
         patch.object(
             api_module.hlapi,
             "bulk_cmd",
@@ -300,7 +302,9 @@ async def test_incomplete_walk_cannot_clear_notification(
     )
     recovery = (ObjectName(XUPS_ROW + "34"), ObjectIdentifier(RECOVERY))
     with (
-        patch.object(api, "get", side_effect=[{}, {SNMP_OID_ALARMS_PRESENT_XUPS: 3}]),
+        patch.object(
+            api, "get", side_effect=[{}, {SNMP_OID_ALARMS_PRESENT_XUPS: 3}, {}]
+        ),
         patch.object(
             api_module.hlapi,
             "bulk_cmd",
@@ -334,7 +338,9 @@ async def test_positive_count_with_no_visible_rows(
     api._credentials = api._target = MagicMock()
     coord = SnmpCoordinator(hass, entry, api)
     with (
-        patch.object(api, "get", side_effect=[{}, {SNMP_OID_ALARMS_PRESENT_XUPS: 1}]),
+        patch.object(
+            api, "get", side_effect=[{}, {SNMP_OID_ALARMS_PRESENT_XUPS: 1}, {}]
+        ),
         patch.object(
             api_module.hlapi, "bulk_cmd", AsyncMock(return_value=(None, 0, 0, [end]))
         ),
@@ -365,7 +371,9 @@ async def test_alarm_table_ends_are_independent_per_poll(
     eaton = (None, 0, 0, [(xups, ObjectIdentifier(XUPS_ALARM + "3")), NEXT_COLUMN])
     recovery = (None, 0, 0, [(xups, ObjectIdentifier(RECOVERY))])
     with (
-        patch.object(api, "get", side_effect=[{}, counts.copy(), {}, counts.copy()]),
+        patch.object(
+            api, "get", side_effect=[{}, counts.copy(), {}, {}, counts.copy()]
+        ),
         patch.object(
             api_module.hlapi,
             "bulk_cmd",
@@ -400,6 +408,7 @@ async def test_alarm_tables_read_only_when_present(
     api.get.side_effect = [
         {},
         {SNMP_OID_ALARMS_PRESENT: 0, SNMP_OID_ALARMS_PRESENT_XUPS: 1},
+        {},  # Environmental discovery
     ]
     api.iter_column.return_value.__aiter__.return_value = [
         (f"{XUPS_ROW}5", "1.3.6.1.4.1.534.1.7.3")
@@ -462,6 +471,7 @@ async def test_invalid_alarm_count(
     api.get.side_effect = [
         {SNMP_OID_BATTERY_CAPACITY: 90},
         {SNMP_OID_ALARMS_PRESENT: 0, SNMP_OID_ALARMS_PRESENT_XUPS: count},
+        {},  # Environmental discovery
     ]
     coordinator = SnmpCoordinator(hass, entry, api)
     await coordinator.async_refresh()
@@ -486,6 +496,7 @@ async def test_alarm_failure_isolated(
             SNMP_OID_ALARMS_PRESENT_XUPS: 1,
             SNMP_OID_CONFIG_LOW_BATTERY_TIME: 5,
         },
+        {},  # Environmental discovery
     ]
     standard = MagicMock()
     standard.__aiter__.return_value = [(STD_ROW + "25", STD_ALARM + "3")]
@@ -523,9 +534,14 @@ async def test_late_timeout_preserves_confirmed_rows(
     first = [(ObjectName(XUPS_ROW + "31"), ObjectIdentifier(FAULT))]
     with (
         patch.object(
+            api_module.hlapi, "next_cmd", AsyncMock(return_value=(None, 2, 1, []))
+        ),
+        patch.object(
             api_module.hlapi,
             "get_cmd",
-            AsyncMock(side_effect=[(None, 0, 0, base), (None, 0, 0, counts)]),
+            AsyncMock(
+                side_effect=[(None, 0, 0, base), (None, 0, 0, counts), (None, 0, 0, [])]
+            ),
         ) as get,
         patch.object(
             api_module.hlapi,
@@ -568,7 +584,8 @@ async def test_counter_loss_and_recovery(
     clear = (None, 0, 0, [std, (xups, Gauge32(0))])
     base = (None, 0, 0, [(ObjectName(SNMP_OID_BATTERY_CAPACITY), Integer(93))])
     rows = (None, 0, 0, [(ObjectName(XUPS_ROW + "93"), ObjectIdentifier(FAULT))])
-    replies = [base, active, base, *missing, base, active, base, clear]
+    discovery = [(None, 0, 0, [])] if version == "3" else []
+    replies = [base, active, *discovery, base, *missing, base, active, base, clear]
     with (
         patch.object(api_module.hlapi, "get_cmd", AsyncMock(side_effect=replies)),
         patch.object(

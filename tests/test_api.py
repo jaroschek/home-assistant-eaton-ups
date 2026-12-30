@@ -408,6 +408,9 @@ async def test_v1_refresh_with_restricted_mib(
     with (
         patch.object(api_module.hlapi, "get_cmd", AsyncMock(return_value=scalar)),
         patch.object(
+            api_module.hlapi, "next_cmd", AsyncMock(return_value=(None, 2, 1, []))
+        ),
+        patch.object(
             api_module.hlapi, "bulk_cmd", AsyncMock(side_effect=replies)
         ) as bulk,
     ):
