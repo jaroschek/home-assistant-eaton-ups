@@ -118,13 +118,22 @@ class SnmpApi:
         return target
 
     async def get(
-        self, oids: Iterable[str], *, timeout: float | None = None
+        self,
+        oids: Iterable[str],
+        *,
+        timeout: float | None = None,
+        discover: bool = False,
     ) -> dict[str, int | float | str]:
-        """Get data for the given OIDs, optionally with a single-attempt timeout."""
+        """Read OIDs, preferring a sparse GETNEXT for optional v1 scalars."""
         requested = tuple(oids)
         if not requested:
             return {}
-        return await self._get_batch(requested, self._request_target(timeout))
+        target = self._request_target(timeout)
+        if discover and self._version == SnmpVersion.V1:
+            data = await self._get_v1_next(requested, target, discover=True)
+            if data is not None:
+                return data
+        return await self._get_batch(requested, target)
 
     async def _get_batch(
         self,
@@ -181,6 +190,8 @@ class SnmpApi:
         self,
         requested: tuple[str, ...],
         target: hlapi.UdpTransportTarget | hlapi.Udp6TransportTarget,
+        *,
+        discover: bool = False,
     ) -> dict[str, int | float | str] | None:
         """Read a sparse batch in a single GETNEXT, checking each exact response OID."""
         cursors = []
@@ -203,6 +214,11 @@ class SnmpApi:
         )
         if error:
             raise RuntimeError(f"Got SNMP error: {error} {status} {index}")
+        if discover and status == 2 and 0 < index <= len(requested):
+            # A cursor past the last accessible object can invalidate the whole
+            # v1 request. Retry only the other discovery cursors.
+            rest = requested[: index - 1] + requested[index:]
+            return await self._get_v1_next(rest, target, discover=True) if rest else {}
         if status == 1 or (status == 2 and 0 < index <= len(requested)):
             return None
         if status:
@@ -215,7 +231,7 @@ class SnmpApi:
             for oid, pair in zip(requested, bindings, strict=True)
             if str(pair[0]) == oid
         ]
-        return self._decode_bindings(matches) if matches else None
+        return self._decode_bindings(matches) if matches or discover else None
 
     def _decode_bindings(
         self, bindings: Iterable[tuple[ObjectName, Asn1Type]]
