@@ -54,6 +54,7 @@ from .const import (
     SNMP_OID_OUTPUT_VOLTAGE,
     SNMP_OID_OUTPUT_WATTS,
 )
+from .environment import EnvironmentReader
 from .settings import update_interval
 
 _LOGGER = logging.getLogger(__name__)
@@ -83,6 +84,7 @@ class SnmpCoordinator(DataUpdateCoordinator):
             update_interval=timedelta(seconds=update_interval(entry.data)),
         )
         self._api = api
+        self._environment = EnvironmentReader(api)
         self._seen_alarm_counts: set[str] = set()
 
         self._base_oids = [
@@ -159,13 +161,21 @@ class SnmpCoordinator(DataUpdateCoordinator):
             except (RuntimeError, PySnmpError, TimeoutError) as err:
                 _LOGGER.debug("Could not read the optional UPS output load: %s", err)
 
-        # Keep the regular readings even when optional diagnostics fail.
+        # A slow probe must not consume the time reserved for alarm tables.
+        _, readings = await asyncio.gather(
+            self._update_diagnostics(data), self._environment.read()
+        )
+        if readings:
+            data["environment"] = readings
+        return data
+
+    async def _update_diagnostics(self, data: dict) -> None:
+        """Keep the regular readings even when optional diagnostics fail."""
         try:
             async with asyncio.timeout(_DIAGNOSTIC_TIMEOUT):
                 await self._read_diagnostics(data)
         except (RuntimeError, PySnmpError, TimeoutError) as err:
             _LOGGER.debug("Could not finish UPS diagnostics poll: %s", err)
-        return data
 
     async def _read_diagnostics(self, data: dict) -> None:
         """Read optional scalars together and walk only populated alarm tables."""

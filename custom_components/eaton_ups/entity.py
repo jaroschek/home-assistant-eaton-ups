@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_BATTERY_LEVEL
+from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import (
@@ -20,6 +25,37 @@ from .const import (
     SNMP_OID_IDENT_SYSTEM_NAME,
 )
 from .coordinator import SnmpCoordinator
+from .environment import EnvironmentalReading
+
+
+@callback
+def async_discover_environment(
+    entry: ConfigEntry,
+    async_add_entities: AddEntitiesCallback,
+    factory: Callable[[SnmpCoordinator, str, EnvironmentalReading], SnmpEntity],
+    *,
+    binary: bool,
+) -> None:
+    """Create each available probe once, including probes added after startup."""
+    coordinator: SnmpCoordinator = entry.runtime_data
+    discovered: set[str] = set()
+
+    @callback
+    def discover() -> None:
+        """Publish only channels with a valid reading for this platform."""
+        if not coordinator.last_update_success:
+            return
+        added = []
+        for oid, reading in coordinator.data.get("environment", {}).items():
+            if oid in discovered or isinstance(reading.value, bool) != binary:
+                continue
+            added.append(factory(coordinator, oid, reading))
+            discovered.add(oid)
+        if added:
+            async_add_entities(added)
+
+    discover()
+    entry.async_on_unload(coordinator.async_add_listener(discover))
 
 
 class SnmpEntity(CoordinatorEntity[SnmpCoordinator]):
@@ -52,6 +88,11 @@ class SnmpEntity(CoordinatorEntity[SnmpCoordinator]):
         """Fetch data from the coordinator, using the fallback for missing values."""
         value = self.coordinator.data.get(oid)
         return default if value in (None, "") else value
+
+    def get_environment_value(self) -> int | float | bool | None:
+        """Return the latest reading or unknown after a probe disappears."""
+        reading = self.coordinator.data.get("environment", {}).get(self._value_oid)
+        return reading.value if reading is not None else None
 
     def get_text(self, oid: str, default: str | None = None) -> str | None:
         """Fetch data as text, because SNMP values can be cast to numbers."""

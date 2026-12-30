@@ -67,7 +67,8 @@ from .const import (
     OutputStatus,
 )
 from .coordinator import SnmpCoordinator
-from .entity import SnmpEntity
+from .entity import SnmpEntity, async_discover_environment
+from .environment import EnvironmentalReading
 
 PARALLEL_UPDATES = 0
 
@@ -138,6 +139,9 @@ async def async_setup_entry(
         entities.append(SnmpOutputLoadSensorEntity(coordinator, index))
 
     async_add_entities(entities)
+    async_discover_environment(
+        entry, async_add_entities, SnmpEnvironmentSensorEntity, binary=False
+    )
 
 
 class SnmpSensorEntity(SnmpEntity, SensorEntity):
@@ -457,6 +461,32 @@ class SnmpOutputStatusSensorEntity(SnmpOutputSensorEntity):
 
     _name_suffix = "Status"
     _value_oid = SNMP_OID_OUTPUT_STATUS
+
+
+class SnmpEnvironmentSensorEntity(SnmpSensorEntity):
+    """A temperature or relative humidity reading from a supported sensor."""
+
+    _attr_has_entity_name = True
+
+    def __init__(
+        self, coordinator: SnmpCoordinator, oid: str, reading: EnvironmentalReading
+    ) -> None:
+        """Use the measurement OID as a stable channel identifier."""
+        self._value_oid = oid
+        self._attr_translation_key = reading.key
+        if reading.index:
+            self._attr_translation_placeholders = {"index": reading.index}
+        if reading.key.endswith("humidity"):
+            self._attr_device_class = SensorDeviceClass.HUMIDITY
+            self._attr_native_unit_of_measurement = PERCENTAGE
+        else:
+            self._attr_device_class = SensorDeviceClass.TEMPERATURE
+            self._attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+        super().__init__(coordinator)
+
+    def _read_value(self) -> int | float | None:
+        """Keep the entity through missing or invalid readings."""
+        return self.get_environment_value()
 
 
 class SnmpAmbientTemperatureSensorEntity(SnmpSensorEntity):

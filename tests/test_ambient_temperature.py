@@ -60,11 +60,11 @@ async def test_temperature_discovery(
 
     async def refresh(diagnostics: dict | Exception) -> None:
         api.get.reset_mock()
-        api.get.side_effect = [{SNMP_OID_BATTERY_CAPACITY: 93}, diagnostics]
+        api.get.side_effect = [{SNMP_OID_BATTERY_CAPACITY: 93}, diagnostics, {}]
         await coord.async_refresh()
         assert coord.last_update_success
         assert coord.data[SNMP_OID_BATTERY_CAPACITY] == 93
-        base, optional = api.get.await_args_list
+        base, optional = api.get.await_args_list[:2]
         assert TEMP not in base.args[0]
         assert {TEMP, SNMP_OID_ALARMS_PRESENT_XUPS} <= set(optional.args[0])
         assert optional.kwargs["timeout"] == 5

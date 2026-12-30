@@ -119,6 +119,21 @@
       "ambient_temperature": {
         "name": "Umgebungstemperatur"
       },
+      "ambient_humidity": {
+        "name": "Umgebungsluftfeuchtigkeit"
+      },
+      "remote_temperature": {
+        "name": "EMP Temperatur"
+      },
+      "remote_humidity": {
+        "name": "EMP Luftfeuchtigkeit"
+      },
+      "emp_temperature": {
+        "name": "EMP {index} Temperatur"
+      },
+      "emp_humidity": {
+        "name": "EMP {index} Luftfeuchtigkeit"
+      },
       "active_alarms": {
         "name": "Aktive Alarme",
         "state_attributes": {
@@ -192,6 +207,12 @@
       }
     },
     "binary_sensor": {
+      "emp_contact": {
+        "name": "EMP Kontakt {index}"
+      },
+      "emp_input": {
+        "name": "EMP Digitaleingang {index}"
+      },
       "alarm_active": {
         "name": "Alarm aktiv"
       }
