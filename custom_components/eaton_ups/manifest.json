@@ -15,6 +15,6 @@
   "issue_tracker": "https://github.com/jaroschek/home-assistant-eaton-ups/issues",
   "requirements": [],
   "ssdp": [],
-  "version": "1.7.0-rc4",
+  "version": "1.7.0-rc5",
   "zeroconf": []
 }
